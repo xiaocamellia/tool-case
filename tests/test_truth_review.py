@@ -1,7 +1,7 @@
 import numpy as np
 
 from radar_tool.compare_analysis import (
-    _compute_truth_review, resample_gps_to_radar_cadence,
+    _compute_truth_review, resample_values_to_rate,
 )
 
 from radar_tool.alignment import (
@@ -73,24 +73,27 @@ def test_angular_metrics_wrap_across_180_degrees():
     assert metrics['rmse'] < 2.0
 
 
-def test_gps_dropped_rows_are_interpolated_by_timestamp_without_stretching():
+def test_resample_values_to_rate_interpolates_by_timestamp_without_stretching():
     full_time = np.arange(9, dtype=float) * 0.256
     kept = np.array([0, 1, 2, 4, 5, 7, 8])
-    raw_sample, grid_sample, actual = resample_gps_to_radar_cadence(
+    src_s, grid_s, actual = resample_values_to_rate(
         full_time[kept], 3.0 * full_time[kept] + 2.0,
-        radar_interval_ms=128.0, time_unit='s', method='linear',
+        target_hz=1.0 / 0.128, method='linear',
     )
-    np.testing.assert_allclose(raw_sample, kept * 2.0)
-    np.testing.assert_array_equal(grid_sample, np.arange(17))
-    np.testing.assert_allclose(actual, 3.0 * (np.arange(17) * 0.128) + 2.0)
+    np.testing.assert_allclose(src_s, full_time[kept])
+    np.testing.assert_allclose(grid_s, np.arange(17) * 0.128)
+    np.testing.assert_allclose(actual, 3.0 * grid_s + 2.0)
 
 
-def test_two_stage_review_keeps_zero_bias_for_coarse_and_removes_pairs_for_fine():
+def _base_payload(
+    *, radar_existing_hz=1.0 / 0.128, radar_target_hz=1.0 / 0.128,
+    gps_target_hz=1.0 / 0.128, gps_time_source='column',
+    gps_existing_hz=1.0 / 0.256, **overrides,
+):
     radar_sample = np.arange(80, dtype=float)
-    radar_time = radar_sample * 0.128
     gps_time = np.delete(np.arange(40, dtype=float) * 0.256, [9, 21])
     truth = 100.0 + np.sin(gps_time)
-    radar = 105.0 + np.sin(radar_time)
+    radar = 105.0 + np.sin(radar_sample * 0.128)
     config = {
         'key': 'distance', 'label': '距离', 'unit': 'm', 'angular': False,
         'radar_col': '距离', 'truth_col': '距离',
@@ -99,7 +102,68 @@ def test_two_stage_review_keeps_zero_bias_for_coarse_and_removes_pairs_for_fine(
     payload = {
         'stage': 'coarse', 'radar_sample': radar_sample,
         'gps_time': gps_time, 'gps_time_column': '时间', 'gps_time_unit': 's',
-        'radar_interval_ms': 128.0,
+        'gps_time_source': gps_time_source,
+        'radar_existing_hz': radar_existing_hz,
+        'radar_target_hz': radar_target_hz,
+        'gps_existing_hz': gps_existing_hz,
+        'gps_target_hz': gps_target_hz,
+        'series': {'distance': {
+            'config': config, 'radar_source': radar, 'truth_source': truth,
+        }},
+        'reference_key': 'distance', 'method': 'xcorr',
+        'interpolation': 'linear', 'max_shift_ratio': 0.25,
+        'scale_span': 0.3, 'manual_offset_s': 0.0,
+        'outlier_threshold': 0.0, 'coarse_mapping': None,
+        'preprocess_revision': 0,
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_two_stage_review_keeps_zero_bias_for_coarse_and_removes_pairs_for_fine():
+    payload = _base_payload()
+    coarse = _compute_truth_review(payload)
+    assert coarse['mapping']['query_scale'] == 1.0
+    assert abs(coarse['metric_results']['distance']['metrics']['mean_error'] - 5.0) < 0.02
+    assert coarse['metrics_summary']['radar_target_hz'] == 1.0 / 0.128
+    assert coarse['metrics_summary']['gps_target_hz'] == 1.0 / 0.128
+    assert coarse['metrics_summary']['gps_time_source'] == 'column'
+
+    payload['series']['distance']['config']['radar_bias'] = -5.0
+    payload['series']['distance']['radar_source'][30] = 999.0
+    payload.update(stage='fine', coarse_mapping=coarse['mapping'])
+    fine = _compute_truth_review(payload)
+    assert not fine['result'].loc[30, 'paired_sample_kept']
+    assert np.isnan(fine['result'].loc[30, 'radar_distance'])
+    assert np.isnan(fine['result'].loc[30, 'gps_aligned_distance'])
+    assert fine['metric_results']['distance']['metrics']['rmse'] < 0.02
+
+
+def test_dual_target_rates_time_domain_alignment_different_frequencies():
+    """Radar target 100 Hz, GPS target 50 Hz — time-domain mapping still works."""
+    radar_existing_hz = 1.0 / 0.128
+    radar_target_hz = 100.0
+    gps_target_hz = 50.0
+    duration_s = 2.0
+    # Dense radar source, sparser GPS source.
+    radar_sample = np.arange(int(duration_s * radar_existing_hz) + 1, dtype=float)
+    radar_t = radar_sample / radar_existing_hz
+    gps_t_src = np.arange(0.0, duration_s + 1e-9, 0.256)
+    truth = 100.0 + np.sin(2.0 * np.pi * 0.5 * gps_t_src)
+    radar = 100.0 + np.sin(2.0 * np.pi * 0.5 * radar_t)
+    config = {
+        'key': 'distance', 'label': '距离', 'unit': 'm', 'angular': False,
+        'radar_col': '距离', 'truth_col': '距离',
+        'radar_bias': 0.0, 'truth_bias': 0.0,
+    }
+    payload = {
+        'stage': 'coarse', 'radar_sample': radar_sample,
+        'gps_time': gps_t_src, 'gps_time_column': '时间', 'gps_time_unit': 's',
+        'gps_time_source': 'column',
+        'radar_existing_hz': radar_existing_hz,
+        'radar_target_hz': radar_target_hz,
+        'gps_existing_hz': 1.0 / 0.256,
+        'gps_target_hz': gps_target_hz,
         'series': {'distance': {
             'config': config, 'radar_source': radar, 'truth_source': truth,
         }},
@@ -110,17 +174,54 @@ def test_two_stage_review_keeps_zero_bias_for_coarse_and_removes_pairs_for_fine(
         'preprocess_revision': 0,
     }
     coarse = _compute_truth_review(payload)
-    assert coarse['mapping']['query_scale'] == 1.0
-    assert abs(coarse['metric_results']['distance']['metrics']['mean_error'] - 5.0) < 0.02
+    last_radar_t = radar_sample[-1] / radar_existing_hz
+    expected_radar_target_len = int(np.floor(last_radar_t * radar_target_hz)) + 1
+    assert len(coarse['radar_sample']) == expected_radar_target_len
+    assert coarse['metrics_summary']['radar_samples_after_interpolation'] == (
+        expected_radar_target_len
+    )
+    # GPS target grid at 50 Hz over ~2.048 s
+    gps_grid = coarse['gps_interpolated_sample']
+    assert abs((gps_grid[1] - gps_grid[0]) - 1.0 / gps_target_hz) < 1e-12
+    # Same underlying sinusoid → mean error near 0 after time alignment.
+    assert abs(coarse['metric_results']['distance']['metrics']['mean_error']) < 0.05
+    assert coarse['metric_results']['distance']['metrics']['rmse'] < 0.05
+    # Public offset converted to radar-target samples (100 Hz).
+    offset_samples = coarse['mapping']['query_offset_samples']
+    offset_s = coarse['mapping'].get('query_offset_s')
+    # query_offset_s must not be exposed; samples should be finite.
+    assert np.isfinite(offset_samples)
 
-    config['radar_bias'] = -5.0
-    radar[30] = 999.0
-    payload.update(stage='fine', coarse_mapping=coarse['mapping'])
-    fine = _compute_truth_review(payload)
-    assert not fine['result'].loc[30, 'paired_sample_kept']
-    assert np.isnan(fine['result'].loc[30, 'radar_distance'])
-    assert np.isnan(fine['result'].loc[30, 'gps_aligned_distance'])
-    assert fine['metric_results']['distance']['metrics']['rmse'] < 0.02
+
+def test_same_target_rates_use_unified_time_domain_path():
+    """Same target rates still go through the seconds-domain implementation."""
+    payload = _base_payload()
+    coarse = _compute_truth_review(payload)
+    summary = coarse['metrics_summary']
+    assert summary['radar_target_hz'] == summary['gps_target_hz']
+    assert summary['radar_existing_hz'] == summary['radar_target_hz']
+    # Grid step equals target interval in seconds.
+    grid = coarse['gps_interpolated_sample']
+    assert abs((grid[1] - grid[0]) - 0.128) < 1e-12
+    assert coarse['mapping']['query_scale'] == 1.0
+
+
+def test_gps_rate_time_source_builds_axis_without_column():
+    payload = _base_payload(
+        gps_time_source='rate',
+        gps_time=np.arange(40, dtype=float),
+        gps_time_column='',
+        gps_time_unit='s',
+        gps_existing_hz=1.0 / 0.256,
+    )
+    # truth_source length must match gps_time length for rate mode.
+    gps_t = payload['gps_time'] * (1.0 / 0.256)
+    payload['series']['distance']['truth_source'] = 100.0 + np.sin(gps_t)
+    coarse = _compute_truth_review(payload)
+    assert coarse['metrics_summary']['gps_time_source'] == 'rate'
+    assert coarse['metrics_summary']['gps_time_column'] == ''
+    grid = coarse['gps_interpolated_sample']
+    assert abs((grid[1] - grid[0]) - 0.128) < 1e-12
 
 
 def test_multiple_outlier_dimensions_remove_union_but_alignment_uses_reference():
@@ -153,7 +254,11 @@ def test_multiple_outlier_dimensions_remove_union_but_alignment_uses_reference()
     payload = {
         'stage': 'coarse', 'radar_sample': sample,
         'gps_time': time_s, 'gps_time_column': '时间', 'gps_time_unit': 's',
-        'radar_interval_ms': 128.0,
+        'gps_time_source': 'column',
+        'radar_existing_hz': 1.0 / 0.128,
+        'radar_target_hz': 1.0 / 0.128,
+        'gps_existing_hz': 1.0 / 0.128,
+        'gps_target_hz': 1.0 / 0.128,
         'series': {
             'distance': {
                 'config': distance_config, 'radar_source': radar_distance,

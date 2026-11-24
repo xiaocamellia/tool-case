@@ -89,38 +89,45 @@ def _decimate_plot_arrays(*arrays, max_points=MAX_PLOT_POINTS):
     return tuple(np.asarray(array)[indices] for array in arrays)
 
 
-def resample_gps_to_radar_cadence(gps_time, values, radar_interval_ms,
-                                  time_unit='ms', method='linear'):
-    """Resample GPS values from real timestamps onto the radar cadence."""
-    factors = {'s': 1000.0, 'ms': 1.0, 'us': 0.001}
-    if time_unit not in factors:
-        raise ValueError(f'不支持的 GPS 时间单位: {time_unit}')
-    interval = float(radar_interval_ms)
-    if not np.isfinite(interval) or interval <= 0:
-        raise ValueError('雷达采样间隔必须大于 0 ms')
-    raw_time = np.asarray(gps_time, dtype=float) * factors[time_unit]
-    finite_time = raw_time[np.isfinite(raw_time)]
+def resample_values_to_rate(src_time_s, values, target_hz, method='linear'):
+    """Resample a timed series onto a uniform target-rate grid (seconds).
+
+    Returns ``(src_time_s, grid_time_s, interpolated)``. Out-of-range grid
+    points stay NaN; no extrapolation.
+    """
+    target_hz = float(target_hz)
+    if not np.isfinite(target_hz) or target_hz <= 0:
+        raise ValueError('目标帧率必须大于 0')
+    src_time_s = np.asarray(src_time_s, dtype=float)
+    values = np.asarray(values, dtype=float)
+    if src_time_s.shape != values.shape:
+        raise ValueError('时间轴与数据列长度不一致')
+    finite_time = src_time_s[np.isfinite(src_time_s)]
     if len(finite_time) < 2:
-        raise ValueError('GPS 时间列的有效值不足（至少需要 2 个）')
-    elapsed_ms = raw_time - float(finite_time[0])
-    duration_ms = float(np.nanmax(elapsed_ms))
-    if duration_ms <= 0:
-        raise ValueError('GPS 时间列必须包含至少两个不同的时间值')
-    grid_ms = np.arange(int(np.floor(duration_ms / interval)) + 1, dtype=float) * interval
-    interpolated = interpolate_at(elapsed_ms, values, grid_ms, method)
-    return elapsed_ms / interval, grid_ms / interval, interpolated
+        raise ValueError('时间列的有效值不足（至少需要 2 个）')
+    duration_s = float(np.nanmax(finite_time) - np.nanmin(finite_time))
+    if duration_s <= 0:
+        raise ValueError('时间列必须包含至少两个不同的时间值')
+    start_s = float(np.nanmin(finite_time))
+    last_s = float(np.nanmax(finite_time))
+    grid_count = int(np.floor((last_s - start_s) * target_hz)) + 1
+    grid_time_s = start_s + np.arange(grid_count, dtype=float) / target_hz
+    interpolated = interpolate_at(src_time_s, values, grid_time_s, method)
+    return src_time_s, grid_time_s, interpolated
 
 
-def _sample_mapping(item):
+def _sample_mapping(item, radar_target_hz):
+    """Convert a seconds-domain mapping to public radar-target-sample fields."""
     normalized = dict(item)
     if normalized.get('method') == '最小二乘时间对齐':
         normalized['method'] = '最小二乘样点对齐（固定比例）'
+    hz = float(radar_target_hz)
     if 'query_offset_s' in normalized:
-        normalized['query_offset_samples'] = normalized.pop('query_offset_s')
+        normalized['query_offset_samples'] = normalized.pop('query_offset_s') * hz
     if 'manual_offset_s' in normalized:
-        normalized['manual_offset_samples'] = normalized.pop('manual_offset_s')
+        normalized['manual_offset_samples'] = normalized.pop('manual_offset_s') * hz
     if 'time_shift_s' in normalized:
-        normalized['shift_samples'] = normalized.pop('time_shift_s')
+        normalized['shift_samples'] = normalized.pop('time_shift_s') * hz
     return normalized
 
 
@@ -187,8 +194,37 @@ def _paired_outlier_mask(radar, truth, threshold, angular=False):
     }
 
 
+def _gps_source_time_seconds(payload):
+    """Build the GPS source time axis in relative seconds."""
+    gps_time_source = payload.get('gps_time_source', 'column')
+    raw = np.asarray(payload['gps_time'], dtype=float)
+    if gps_time_source == 'rate':
+        gps_existing_hz = float(payload['gps_existing_hz'])
+        if not np.isfinite(gps_existing_hz) or gps_existing_hz <= 0:
+            raise ValueError('GPS 现有帧率必须大于 0')
+        time_s = raw / gps_existing_hz
+        finite = time_s[np.isfinite(time_s)]
+        if len(finite) < 2:
+            raise ValueError('GPS 有效样点不足（至少需要 2 个）')
+        if float(np.nanmax(finite) - np.nanmin(finite)) <= 0:
+            raise ValueError('GPS 样点必须包含至少两个不同的时间值')
+        return time_s
+    factors = {'s': 1000.0, 'ms': 1.0, 'us': 0.001}
+    time_unit = payload['gps_time_unit']
+    if time_unit not in factors:
+        raise ValueError(f'不支持的 GPS 时间单位: {time_unit}')
+    raw_ms = raw * factors[time_unit]
+    finite = raw_ms[np.isfinite(raw_ms)]
+    if len(finite) < 2:
+        raise ValueError('GPS 时间列的有效值不足（至少需要 2 个）')
+    elapsed_ms = raw_ms - float(finite[0])
+    if float(np.nanmax(elapsed_ms)) <= 0:
+        raise ValueError('GPS 时间列必须包含至少两个不同的时间值')
+    return elapsed_ms / 1000.0
+
+
 def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
-    """Run coarse or fine review without changing the GPS time scale."""
+    """Run coarse or fine review on dual-side resampled time axes (seconds)."""
     def ensure_not_cancelled():
         if cancel_event is not None and cancel_event.is_set():
             raise RuntimeError('数据真值复核已取消')
@@ -200,29 +236,58 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
     ensure_not_cancelled()
     report(5, '准备复核数据')
     radar_sample = np.asarray(payload['radar_sample'], dtype=float)
-    gps_time = np.asarray(payload['gps_time'], dtype=float)
+    radar_existing_hz = float(payload['radar_existing_hz'])
+    radar_target_hz = float(payload['radar_target_hz'])
+    gps_target_hz = float(payload['gps_target_hz'])
+    if not np.isfinite(radar_existing_hz) or radar_existing_hz <= 0:
+        raise ValueError('雷达现有帧率必须大于 0')
+    if not np.isfinite(radar_target_hz) or radar_target_hz <= 0:
+        raise ValueError('雷达目标帧率必须大于 0')
+    interpolation = payload['interpolation']
     reference_key = payload['reference_key']
+
+    t_radar_src = radar_sample / radar_existing_hz
+    resample_radar = abs(radar_target_hz - radar_existing_hz) > (
+        1e-9 * max(abs(radar_existing_hz), 1.0)
+    )
+    gps_time_s = _gps_source_time_seconds(payload)
+
     series = {}
     truth_sample = gps_interpolated_sample = None
     for key, item in payload['series'].items():
-        truth_sample, gps_interpolated_sample, gps_interpolated = (
-            resample_gps_to_radar_cadence(
-                gps_time, item['truth_source'], payload['radar_interval_ms'],
-                payload['gps_time_unit'], payload['interpolation'],
-            )
+        src_time_s, grid_time_s, gps_interpolated = resample_values_to_rate(
+            gps_time_s, item['truth_source'], gps_target_hz, interpolation,
         )
-        series[key] = {**item, 'gps_interpolated': gps_interpolated}
+        radar_input = np.asarray(item['radar_source'], dtype=float)
+        if resample_radar:
+            _src, radar_time, radar_values = resample_values_to_rate(
+                t_radar_src, radar_input, radar_target_hz,
+                interpolation,
+            )
+        else:
+            radar_time = t_radar_src
+            radar_values = radar_input
+        series[key] = {
+            **item,
+            'radar_source': radar_values,
+            'radar_source_input': radar_input,
+            'radar_time': radar_time,
+            'gps_interpolated': gps_interpolated,
+        }
+        truth_sample = src_time_s
+        gps_interpolated_sample = grid_time_s
 
     reference = series[reference_key]
+    radar_time = reference['radar_time']
     stage = payload.get('stage', 'coarse')
     report(25, '执行时间插值与对齐')
     ensure_not_cancelled()
     if stage == 'coarse':
         mapping, candidates = _estimate_fixed_scale_alignment(
-            radar_sample, reference['radar_source'], gps_interpolated_sample,
+            radar_time, reference['radar_source'], gps_interpolated_sample,
             reference['gps_interpolated'], payload,
         )
-        pair_mask = np.ones(len(radar_sample), dtype=bool)
+        pair_mask = np.ones(len(radar_time), dtype=bool)
         outlier_info = None
     elif stage == 'fine':
         public_coarse = payload.get('coarse_mapping')
@@ -230,12 +295,22 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
             raise ValueError('请先完成粗对齐，再运行精对齐')
         coarse_mapping = dict(public_coarse)
         if 'query_offset_samples' in coarse_mapping:
-            coarse_mapping['query_offset_s'] = coarse_mapping['query_offset_samples']
+            coarse_mapping['query_offset_s'] = (
+                coarse_mapping['query_offset_samples'] / radar_target_hz
+            )
+        if 'manual_offset_samples' in coarse_mapping:
+            coarse_mapping['manual_offset_s'] = (
+                coarse_mapping['manual_offset_samples'] / radar_target_hz
+            )
+        if 'shift_samples' in coarse_mapping:
+            coarse_mapping['time_shift_s'] = (
+                coarse_mapping['shift_samples'] / radar_target_hz
+            )
         ref_radar = reference['radar_source'] + reference['config']['radar_bias']
         coarse_truth = apply_time_mapping(
-            radar_sample, gps_interpolated_sample,
+            radar_time, gps_interpolated_sample,
             reference['gps_interpolated'] + reference['config']['truth_bias'],
-            coarse_mapping, payload['interpolation'],
+            coarse_mapping, interpolation,
         )
         pair_mask, primary_outlier_info = _paired_outlier_mask(
             ref_radar, coarse_truth, payload['outlier_threshold'],
@@ -268,9 +343,9 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
                 dimension['radar_source'] + dimension['config']['radar_bias']
             )
             dimension_truth = apply_time_mapping(
-                radar_sample, gps_interpolated_sample,
+                radar_time, gps_interpolated_sample,
                 dimension['gps_interpolated'] + dimension['config']['truth_bias'],
-                coarse_mapping, payload['interpolation'],
+                coarse_mapping, interpolation,
             )
             dimension_mask, dimension_info = _paired_outlier_mask(
                 dimension_radar, dimension_truth,
@@ -294,8 +369,8 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
         }
         fine_payload = {**payload, 'manual_offset_s': 0.0}
         fine_mapping, candidates = _estimate_fixed_scale_alignment(
-            radar_sample, np.where(pair_mask, ref_radar, np.nan),
-            radar_sample, np.where(pair_mask, coarse_truth, np.nan), fine_payload,
+            radar_time, np.where(pair_mask, ref_radar, np.nan),
+            radar_time, np.where(pair_mask, coarse_truth, np.nan), fine_payload,
         )
         mapping = {
             **fine_mapping,
@@ -310,8 +385,9 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
 
     report(55, '计算误差指标')
     ensure_not_cancelled()
+    radar_sample_index = np.rint(radar_time * radar_target_hz).astype(np.int64)
     result = pd.DataFrame({
-        'radar_sample_index': radar_sample.astype(np.int64),
+        'radar_sample_index': radar_sample_index,
         'paired_sample_kept': pair_mask,
     })
     metric_results = {}
@@ -328,8 +404,8 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
             config['truth_bias'] if apply_bias else 0.0
         )
         aligned_truth = apply_time_mapping(
-            radar_sample, gps_interpolated_sample, gps_interpolated,
-            mapping, payload['interpolation'],
+            radar_time, gps_interpolated_sample, gps_interpolated,
+            mapping, interpolation,
         )
         if stage == 'fine':
             radar = np.where(pair_mask, radar, np.nan)
@@ -340,7 +416,11 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
         metrics = calculate_error_metrics(radar, aligned_truth, config['angular'])
         metric_results[key] = {
             'config': config, 'radar': radar, 'truth': aligned_truth,
-            'raw_radar': item['radar_source'], 'raw_truth': item['truth_source'],
+            'raw_radar': item['radar_source'],
+            'raw_radar_source': item.get(
+                'radar_source_input', item['radar_source']
+            ),
+            'raw_truth': item['truth_source'],
             'gps_interpolated': gps_interpolated, 'error': error,
             'metrics': metrics,
         }
@@ -348,8 +428,10 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
         result[f'gps_aligned_{key}'] = aligned_truth
         result[f'error_{key}'] = error
 
-    public_mapping = _sample_mapping(mapping)
-    public_candidates = [_sample_mapping(item) for item in candidates]
+    public_mapping = _sample_mapping(mapping, radar_target_hz)
+    public_candidates = [
+        _sample_mapping(item, radar_target_hz) for item in candidates
+    ]
     interpolated_valid = int(np.count_nonzero(
         np.isfinite(metric_results[reference_key]['gps_interpolated'])
     ))
@@ -359,16 +441,26 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
         'stage': stage, 'alignment': public_mapping,
         'reference_metric': reference_key,
         'alignment_candidates': public_candidates,
-        'radar_interval_ms': float(payload['radar_interval_ms']),
-        'gps_time_unit': payload['gps_time_unit'],
-        'gps_time_column': payload['gps_time_column'],
-        'truth_samples_before_interpolation': int(len(gps_time)),
+        'radar_existing_hz': radar_existing_hz,
+        'radar_target_hz': radar_target_hz,
+        'gps_existing_hz': (
+            float(payload['gps_existing_hz'])
+            if payload.get('gps_existing_hz') is not None else None
+        ),
+        'gps_target_hz': gps_target_hz,
+        'gps_time_source': payload.get('gps_time_source', 'column'),
+        'radar_interval_ms': 1000.0 / radar_target_hz,
+        'gps_time_unit': payload.get('gps_time_unit', ''),
+        'gps_time_column': payload.get('gps_time_column', ''),
+        'radar_samples_before_interpolation': int(len(radar_sample)),
+        'radar_samples_after_interpolation': int(len(radar_time)),
+        'truth_samples_before_interpolation': int(len(gps_time_s)),
         'truth_samples_after_interpolation': int(len(gps_interpolated_sample)),
         'truth_valid_samples_after_interpolation': interpolated_valid,
         'truth_valid_samples_after_alignment': aligned_valid,
         'paired_samples_after_outlier_removal': paired_count,
         'outlier_removal': outlier_info,
-        'interpolation': payload['interpolation'],
+        'interpolation': interpolation,
         'metrics': {key: value['metrics'] for key, value in metric_results.items()},
         'fields': {
             key: {
@@ -382,7 +474,7 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
     report(95, '整理复核结果')
     ensure_not_cancelled()
     return {
-        'stage': stage, 'radar_sample': radar_sample,
+        'stage': stage, 'radar_sample': radar_sample_index.astype(float),
         'truth_sample': truth_sample,
         'gps_interpolated_sample': gps_interpolated_sample,
         'result': result, 'metric_results': metric_results,

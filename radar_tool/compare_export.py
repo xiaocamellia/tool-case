@@ -35,7 +35,7 @@ from .schemas import TruthReviewConfig
 from .logger import get_logger
 from .ui_theme import set_button_icon, style_primary_button
 from .compare_core import (
-    MAX_PLOT_POINTS, METRIC_BY_KEY, METRIC_COLUMN_ALIASES, METRIC_DEFINITIONS, TruthReviewWorker, _compute_truth_review, _decimate_plot_arrays, _estimate_fixed_scale_alignment, _normalize_column_name, _paired_outlier_mask, _sample_mapping, find_metric_column, resample_gps_to_radar_cadence
+    MAX_PLOT_POINTS, METRIC_BY_KEY, METRIC_COLUMN_ALIASES, METRIC_DEFINITIONS, TruthReviewWorker, _compute_truth_review, _decimate_plot_arrays, _estimate_fixed_scale_alignment, _normalize_column_name, _paired_outlier_mask, _sample_mapping, find_metric_column, resample_values_to_rate
 )
 logger = get_logger("compare_analysis")
 
@@ -47,69 +47,92 @@ class CompareExportMixin:
             raise ValueError('粗对齐或精对齐的完整结果不存在，请重新执行两步对齐')
 
         radar_sample = np.asarray(fine['radar_sample'], dtype=np.int64)
-        source_indices = self._current_compare_radar_source_indices()
-        time_column = fine['metrics_summary']['gps_time_column']
-        gps_time_unit = fine['metrics_summary']['gps_time_unit']
+        summary = fine['metrics_summary']
+        gps_time_source = summary.get('gps_time_source', 'column')
+        time_column = summary.get('gps_time_column', '')
+        gps_time_unit = summary.get('gps_time_unit', 's')
         unit_to_ms = {'s': 1000.0, 'ms': 1.0, 'us': 0.001}
-        gps_time_raw = pd.to_numeric(
-            self.compare_truth_df[time_column], errors='coerce'
-        ).to_numpy(dtype=float)
-        finite_gps_time = gps_time_raw[np.isfinite(gps_time_raw)]
-        if len(finite_gps_time) < 2:
-            raise ValueError('GPS UTC 时间有效值不足，无法生成导出时间列')
-        gps_utc_origin = float(finite_gps_time[0])
-        interval_ms = float(fine['metrics_summary']['radar_interval_ms'])
-        interpolation_sample = np.asarray(fine['gps_interpolated_sample'], dtype=float)
+        radar_existing_hz = float(summary['radar_existing_hz'])
+        radar_target_hz = float(summary['radar_target_hz'])
+        gps_target_hz = float(summary['gps_target_hz'])
+        interpolation_sample_s = np.asarray(
+            fine['gps_interpolated_sample'], dtype=float
+        )
+        has_utc = gps_time_source == 'column' and bool(time_column)
+        if has_utc:
+            gps_time_raw = pd.to_numeric(
+                self.compare_truth_df[time_column], errors='coerce'
+            ).to_numpy(dtype=float)
+            finite_gps_time = gps_time_raw[np.isfinite(gps_time_raw)]
+            if len(finite_gps_time) < 2:
+                raise ValueError('GPS UTC 时间有效值不足，无法生成导出时间列')
+            gps_utc_origin = float(finite_gps_time[0])
+        else:
+            gps_time_raw = np.full(len(self.compare_truth_df), np.nan)
+            gps_utc_origin = None
+
+        # Estimated original radar source index for each target sample.
+        source_indices = self._current_compare_radar_source_indices().astype(float)
+        radar_time_s = radar_sample.astype(float) / radar_target_hz
+        radar_source_estimate = (
+            source_indices[0] + radar_time_s * radar_existing_hz
+            if len(source_indices) else radar_time_s * radar_existing_hz
+        )
 
         def aligned_utc(output, apply_pair_mask=False):
+            if not has_utc:
+                return np.full(len(radar_sample), np.nan, dtype=float)
             mapping = output['mapping']
             query_sample = (
                 float(mapping.get('query_scale', 1.0)) * radar_sample
                 + float(mapping.get('query_offset_samples', 0.0))
             )
+            query_s = query_sample / radar_target_hz
             utc = (
                 gps_utc_origin
-                + query_sample * interval_ms / unit_to_ms[gps_time_unit]
+                + query_s * 1000.0 / unit_to_ms[gps_time_unit]
             ).astype(float)
             valid = (
-                np.isfinite(query_sample)
-                & (query_sample >= interpolation_sample[0])
-                & (query_sample <= interpolation_sample[-1])
+                np.isfinite(query_s)
+                & (query_s >= interpolation_sample_s[0])
+                & (query_s <= interpolation_sample_s[-1])
             )
             if apply_pair_mask:
                 valid &= fine['result']['paired_sample_kept'].to_numpy(dtype=bool)
             return np.where(valid, utc, np.nan)
 
+        utc_unit_values = np.full(
+            len(radar_sample),
+            gps_time_unit if has_utc else '',
+            dtype=object,
+        )
         coarse_utc = aligned_utc(coarse)
         fine_utc = aligned_utc(fine, apply_pair_mask=True)
         final_columns = {
-            '雷达原始样点索引(radar_source_sample_index)': source_indices,
+            '雷达原始样点索引(radar_source_sample_index)': radar_source_estimate,
             '雷达相对样点索引(radar_sample_index)': radar_sample,
+            '雷达相对时间秒(radar_relative_time_s)': radar_time_s,
             'GPS粗对齐UTC时间(gps_coarse_aligned_utc_time)': coarse_utc,
             'GPS精对齐UTC时间(gps_fine_aligned_utc_time)': fine_utc,
-            'GPS UTC时间单位(gps_utc_time_unit)': np.full(
-                len(radar_sample), gps_time_unit, dtype=object
-            ),
+            'GPS UTC时间单位(gps_utc_time_unit)': utc_unit_values,
             '配对样点保留(paired_sample_kept)': fine['result'][
                 'paired_sample_kept'
             ].to_numpy(dtype=bool),
         }
         radar_columns = {
-            '雷达原始样点索引(radar_source_sample_index)': source_indices,
+            '雷达原始样点索引(radar_source_sample_index)': radar_source_estimate,
             '雷达相对样点索引(radar_sample_index)': radar_sample,
+            '雷达相对时间秒(radar_relative_time_s)': radar_time_s,
             'GPS粗对齐UTC时间(gps_coarse_aligned_utc_time)': coarse_utc,
             'GPS精对齐UTC时间(gps_fine_aligned_utc_time)': fine_utc,
-            'GPS UTC时间单位(gps_utc_time_unit)': np.full(
-                len(radar_sample), gps_time_unit, dtype=object
-            ),
+            'GPS UTC时间单位(gps_utc_time_unit)': utc_unit_values,
         }
         coarse_columns = {
-            '雷达原始样点索引(radar_source_sample_index)': source_indices,
+            '雷达原始样点索引(radar_source_sample_index)': radar_source_estimate,
             '雷达相对样点索引(radar_sample_index)': radar_sample,
+            '雷达相对时间秒(radar_relative_time_s)': radar_time_s,
             'GPS粗对齐UTC时间(gps_coarse_aligned_utc_time)': coarse_utc,
-            'GPS UTC时间单位(gps_utc_time_unit)': np.full(
-                len(radar_sample), gps_time_unit, dtype=object
-            ),
+            'GPS UTC时间单位(gps_utc_time_unit)': utc_unit_values,
         }
         for key, item in fine['metric_results'].items():
             label = item['config']['label']
@@ -134,26 +157,40 @@ class CompareExportMixin:
                 coarse['metric_results'][key]['error']
             )
 
+        gps_raw_utc = gps_time_raw if has_utc else np.full(
+            len(self.compare_truth_df), np.nan
+        )
         gps_raw_columns = {
             'GPS原始行号(gps_source_row_index)': np.arange(
                 len(self.compare_truth_df), dtype=np.int64
             ),
-            'GPS原始UTC时间(gps_utc_time_raw)': gps_time_raw,
+            'GPS原始UTC时间(gps_utc_time_raw)': gps_raw_utc,
             'GPS UTC时间单位(gps_utc_time_unit)': np.full(
-                len(self.compare_truth_df), gps_time_unit, dtype=object
+                len(self.compare_truth_df),
+                gps_time_unit if has_utc else '',
+                dtype=object,
             ),
         }
-        gps_interpolation_columns = {
-            'GPS插值样点索引(gps_interpolated_sample_index)': interpolation_sample,
-            'GPS插值相对时间毫秒(gps_interpolated_time_ms)': (
-                interpolation_sample * interval_ms
-            ),
-            'GPS插值UTC时间(gps_interpolated_utc_time)': (
+        # 05: GPS-side interpolation product on the GPS target-rate grid.
+        gps_target_index = np.rint(
+            interpolation_sample_s * gps_target_hz
+        ).astype(np.int64)
+        gps_interp_time_ms = interpolation_sample_s * 1000.0
+        if has_utc:
+            gps_interp_utc = (
                 gps_utc_origin
-                + interpolation_sample * interval_ms / unit_to_ms[gps_time_unit]
-            ),
+                + interpolation_sample_s * 1000.0 / unit_to_ms[gps_time_unit]
+            )
+        else:
+            gps_interp_utc = np.full(len(interpolation_sample_s), np.nan)
+        gps_interpolation_columns = {
+            'GPS插值样点索引(gps_interpolated_sample_index)': gps_target_index,
+            'GPS插值相对时间毫秒(gps_interpolated_time_ms)': gps_interp_time_ms,
+            'GPS插值UTC时间(gps_interpolated_utc_time)': gps_interp_utc,
             'GPS UTC时间单位(gps_utc_time_unit)': np.full(
-                len(interpolation_sample), gps_time_unit, dtype=object
+                len(interpolation_sample_s),
+                gps_time_unit if has_utc else '',
+                dtype=object,
             ),
         }
         for key, item in fine['metric_results'].items():
@@ -276,6 +313,26 @@ class CompareExportMixin:
                     'outlier_removal': self.compare_last_metrics.get(
                         'outlier_removal', {}
                     ),
+                    'rate_configuration': {
+                        'radar_existing_hz': self.compare_last_metrics.get(
+                            'radar_existing_hz'
+                        ),
+                        'radar_target_hz': self.compare_last_metrics.get(
+                            'radar_target_hz'
+                        ),
+                        'gps_existing_hz': self.compare_last_metrics.get(
+                            'gps_existing_hz'
+                        ),
+                        'gps_target_hz': self.compare_last_metrics.get(
+                            'gps_target_hz'
+                        ),
+                        'gps_time_source': self.compare_last_metrics.get(
+                            'gps_time_source', 'column'
+                        ),
+                        'interpolation': self.compare_last_metrics.get(
+                            'interpolation'
+                        ),
+                    },
                 },
             )
 

@@ -31,7 +31,7 @@ from .logger import get_logger
 from .ui_theme import set_button_icon, style_primary_button
 from .plotting import style_axes_legend
 from .compare_core import (
-    MAX_PLOT_POINTS, METRIC_BY_KEY, METRIC_COLUMN_ALIASES, METRIC_DEFINITIONS, TruthReviewWorker, _compute_truth_review, _decimate_plot_arrays, _estimate_fixed_scale_alignment, _normalize_column_name, _paired_outlier_mask, _sample_mapping, find_metric_column, resample_gps_to_radar_cadence
+    MAX_PLOT_POINTS, METRIC_BY_KEY, METRIC_COLUMN_ALIASES, METRIC_DEFINITIONS, TruthReviewWorker, _compute_truth_review, _decimate_plot_arrays, _estimate_fixed_scale_alignment, _normalize_column_name, _paired_outlier_mask, _sample_mapping, find_metric_column, resample_values_to_rate
 )
 logger = get_logger("compare_analysis")
 
@@ -40,7 +40,10 @@ class ComparePlotMixin:
         self, radar_sample, truth_sample, gps_interpolated_sample, results,
         mapping, alignment_candidates,
     ):
-        self._plot_raw_data(radar_sample, truth_sample, results)
+        radar_time_s = np.asarray(radar_sample, dtype=float) / (
+            self._compare_rate_to_hz(self.spin_cmp_radar_target)
+        )
+        self._plot_raw_data(radar_time_s, truth_sample, results)
         self._plot_range_comparison(results)
         self._plot_interpolation_comparison(
             truth_sample, gps_interpolated_sample, results
@@ -59,7 +62,7 @@ class ComparePlotMixin:
             f"{mapping['query_offset_samples']:+.8g} 样点",
             f"参考维度: {METRIC_BY_KEY[self.combo_cmp_reference.currentData()]['label']}",
             f"插值方式: {self.combo_cmp_interpolation.currentText()}",
-            f"雷达采样间隔: {self.spin_cmp_radar_interval.value():.6g} ms",
+            self._compare_rate_summary_line(),
         ]
         outlier = (self.compare_last_metrics or {}).get('outlier_removal')
         if outlier:
@@ -89,7 +92,10 @@ class ComparePlotMixin:
         self.txt_cmp_stats.setPlainText('\n'.join(lines))
     def _render_coarse_results(self, output):
         results = output['metric_results']
-        self._plot_raw_data(output['radar_sample'], output['truth_sample'], results)
+        radar_time_s = np.asarray(output['radar_sample'], dtype=float) / (
+            self._compare_rate_to_hz(self.spin_cmp_radar_target)
+        )
+        self._plot_raw_data(radar_time_s, output['truth_sample'], results)
         self._plot_range_comparison(results)
         self._plot_interpolation_comparison(
             output['truth_sample'], output['gps_interpolated_sample'], results
@@ -101,12 +107,18 @@ class ComparePlotMixin:
         self._fill_metrics_table(results)
         mapping = output['mapping']
         reference = results[output['metrics_summary']['reference_metric']]
+        summary = output['metrics_summary']
+        gps_source_label = (
+            f"时间列“{summary.get('gps_time_column') or '—'}”"
+            if summary.get('gps_time_source', 'column') == 'column'
+            else '帧率'
+        )
         lines = [
             '阶段: 粗对齐（尚未应用雷达/GPS修正）',
-            f"雷达采样间隔: {output['metrics_summary']['radar_interval_ms']:.6g} ms",
-            f"GPS时间列: {output['metrics_summary']['gps_time_column']}",
-            f"固定样点比例: {mapping['query_scale']:.6g}（禁止时长拉伸）",
-            f"粗对齐偏移: {mapping['query_offset_samples']:+.6g} 样点",
+            self._compare_rate_summary_line(metrics_summary=summary),
+            f"GPS 时间来源: {gps_source_label}",
+            f"固定时间比例: {mapping['query_scale']:.6g}（禁止时长拉伸）",
+            f"粗对齐偏移: {mapping['query_offset_samples']:+.6g} 雷达目标样点",
             f"参考维度平均差值: {reference['metrics']['mean_error']:.6g} "
             f"{reference['config']['unit']}",
             '',
@@ -114,6 +126,33 @@ class ComparePlotMixin:
         ]
         self.txt_cmp_stats.setPlainText('\n'.join(lines))
         self.tabs_cmp_results.setCurrentIndex(3)
+
+    def _compare_rate_summary_line(self, metrics_summary=None):
+        """Human-readable dual-rate line for stats panels."""
+        if metrics_summary is None:
+            unit = self._compare_rate_unit()
+
+            def fmt(hz):
+                return f'{hz:.6g} Hz' if unit == 'Hz' else f'{1000.0 / hz:.6g} ms'
+
+            existing_radar = self._compare_rate_to_hz(self.spin_cmp_radar_existing)
+            target_radar = self._compare_rate_to_hz(self.spin_cmp_radar_target)
+            existing_gps = self._compare_rate_to_hz(self.spin_cmp_gps_existing)
+            target_gps = self._compare_rate_to_hz(self.spin_cmp_gps_target)
+        else:
+
+            def fmt(hz):
+                return f'{hz:.6g} Hz'
+
+            existing_radar = metrics_summary['radar_existing_hz']
+            target_radar = metrics_summary['radar_target_hz']
+            existing_gps = metrics_summary.get('gps_existing_hz')
+            target_gps = metrics_summary['gps_target_hz']
+        gps_existing_text = fmt(existing_gps) if existing_gps else '—'
+        return (
+            f'频率: 雷达现有={fmt(existing_radar)} → 目标={fmt(target_radar)}; '
+            f'GPS现有={gps_existing_text} → 目标={fmt(target_gps)}'
+        )
     def plot_compare_raw_data(self, checked=False, show_errors=True):
         del checked
         if self.compare_test_df is None or self.compare_truth_df is None:
@@ -127,20 +166,32 @@ class ComparePlotMixin:
             configs = self._enabled_metric_configs()
             source_indices = self._current_compare_radar_source_indices().astype(float)
             radar_sample = source_indices - source_indices[0]
-            time_column = self.combo_cmp_truth_time.currentData()
-            if time_column is None:
-                raise ValueError('请选择 GPS 时间列')
-            gps_time = pd.to_numeric(
-                self.compare_truth_df[time_column], errors='coerce'
-            ).to_numpy(dtype=float)
-            factors = {'s': 1000.0, 'ms': 1.0, 'us': 0.001}
-            gps_time_ms = gps_time * factors[self.combo_cmp_truth_time_unit.currentData()]
-            first_time = gps_time_ms[np.isfinite(gps_time_ms)]
-            if len(first_time) < 2:
-                raise ValueError('GPS 时间列的有效值不足（至少需要 2 个）')
-            truth_sample = (
-                gps_time_ms - first_time[0]
-            ) / float(self.spin_cmp_radar_interval.value())
+            radar_time_s = radar_sample / self._compare_rate_to_hz(
+                self.spin_cmp_radar_existing
+            )
+            gps_time_source = (
+                self.combo_cmp_gps_time_source.currentData() or 'column'
+            )
+            if gps_time_source == 'rate':
+                gps_time_s = (
+                    np.arange(len(self.compare_truth_df), dtype=float)
+                    / self._compare_rate_to_hz(self.spin_cmp_gps_existing)
+                )
+            else:
+                time_column = self.combo_cmp_truth_time.currentData()
+                if time_column is None:
+                    raise ValueError('请选择 GPS 时间列')
+                gps_time = pd.to_numeric(
+                    self.compare_truth_df[time_column], errors='coerce'
+                ).to_numpy(dtype=float)
+                factors = {'s': 1000.0, 'ms': 1.0, 'us': 0.001}
+                gps_time_ms = gps_time * factors[
+                    self.combo_cmp_truth_time_unit.currentData()
+                ]
+                first_time = gps_time_ms[np.isfinite(gps_time_ms)]
+                if len(first_time) < 2:
+                    raise ValueError('GPS 时间列的有效值不足（至少需要 2 个）')
+                gps_time_s = (gps_time_ms - first_time[0]) / 1000.0
             raw_results = {}
             for config in configs:
                 raw_results[config['key']] = {
@@ -152,7 +203,7 @@ class ComparePlotMixin:
                         self.compare_truth_df[config['truth_col']], errors='coerce'
                     ).to_numpy(dtype=float),
                 }
-            self._plot_raw_data(radar_sample, truth_sample, raw_results)
+            self._plot_raw_data(radar_time_s, gps_time_s, raw_results)
             self._plot_range_comparison(raw_results)
             self.tabs_cmp_results.setCurrentIndex(0)
             self.status_label.setText('已按真实 GPS 时间位置绘制未对齐、未修正的原始数据')
@@ -163,7 +214,7 @@ class ComparePlotMixin:
             )
             else:
                 raise
-    def _plot_raw_data(self, radar_sample, truth_sample, results):
+    def _plot_raw_data(self, radar_time_s, gps_time_s, results):
         figure = self.compare_figures['raw']
         figure.clear()
         count = len(results)
@@ -172,16 +223,16 @@ class ComparePlotMixin:
         for index, item in enumerate(results.values(), 1):
             ax = figure.add_subplot(rows, columns, index)
             config = item['config']
-            radar_plot_sample, radar_values = _decimate_plot_arrays(
-                radar_sample, item['raw_radar']
+            radar_plot_x, radar_values = _decimate_plot_arrays(
+                radar_time_s, item['raw_radar']
             )
-            truth_plot_sample, truth_values = _decimate_plot_arrays(
-                truth_sample, item['raw_truth']
+            truth_plot_x, truth_values = _decimate_plot_arrays(
+                gps_time_s, item['raw_truth']
             )
-            ax.plot(radar_plot_sample, radar_values, color=CHART_COLORS[0], linewidth=1.2, label='雷达原始')
-            ax.plot(truth_plot_sample, truth_values, color=CHART_COLORS[3], linewidth=1.1, linestyle='--', label='真值原始')
+            ax.plot(radar_plot_x, radar_values, color=CHART_COLORS[0], linewidth=1.2, label='雷达原始')
+            ax.plot(truth_plot_x, truth_values, color=CHART_COLORS[3], linewidth=1.1, linestyle='--', label='真值原始')
             ax.set_title(config['label'], fontsize=10, fontweight='bold')
-            ax.set_xlabel('样点位置（GPS 由时间列 / 雷达周期换算）')
+            ax.set_xlabel('相对时间 (s)')
             ax.set_ylabel(config['unit'])
             style_axes_legend(ax)
             ax.grid(True, linestyle='--', alpha=0.22)
@@ -204,12 +255,23 @@ class ComparePlotMixin:
                 original[config['radar_col']], errors='coerce'
             ).to_numpy(dtype=float)
             original_indices = np.arange(len(original_values), dtype=float)
-            current_values = np.asarray(item['raw_radar'], dtype=float)
+            # Prefer pre-resample source values so the x-axis stays on
+            # original radar sample indices after dual-rate resampling.
+            current_values = np.asarray(
+                item.get('raw_radar_source', item['raw_radar']), dtype=float
+            )
+            if len(current_values) != len(selected_indices):
+                current_values = np.asarray(item['raw_radar'], dtype=float)
+                current_x = np.arange(len(current_values), dtype=float)
+                current_xlabel = '雷达目标样点索引（已重采样）'
+            else:
+                current_x = selected_indices
+                current_xlabel = '雷达原始样点索引'
             original_x, original_y = _decimate_plot_arrays(
                 original_indices, original_values
             )
             current_x, current_y = _decimate_plot_arrays(
-                selected_indices, current_values
+                current_x, current_values
             )
             axis.plot(
                 original_x, original_y, color=CHART_COLORS[7], linewidth=1.0,
@@ -220,7 +282,7 @@ class ComparePlotMixin:
                 label='截取/过滤后',
             )
             axis.set_title(config['label'], fontsize=10, fontweight='bold')
-            axis.set_xlabel('雷达原始样点索引')
+            axis.set_xlabel(current_xlabel)
             axis.set_ylabel(config['unit'])
             style_axes_legend(axis)
             axis.grid(True, linestyle='--', alpha=0.22)
@@ -234,6 +296,7 @@ class ComparePlotMixin:
         count = len(results)
         columns = 2 if count > 1 else 1
         rows = int(math.ceil(count / columns))
+        target_hz = self._compare_rate_to_hz(self.spin_cmp_gps_target)
         for index, item in enumerate(results.values(), 1):
             axis = figure.add_subplot(rows, columns, index)
             config = item['config']
@@ -248,11 +311,12 @@ class ComparePlotMixin:
                 label='GPS 原始点（按真实时间定位）',
             )
             axis.plot(
-                interpolated_x, interpolated_truth, color=CHART_COLORS[3], linewidth=1.25,
-                linestyle='--', label='GPS 时间插值后（雷达采样周期）',
+                interpolated_x, interpolated_truth, color=CHART_COLORS[3],
+                linewidth=1.25, linestyle='--',
+                label=f'GPS 时间插值后（目标 {target_hz:.6g} Hz）',
             )
             axis.set_title(config['label'], fontsize=10, fontweight='bold')
-            axis.set_xlabel('样点位置（每点为一个雷达采样周期）')
+            axis.set_xlabel('相对时间 (s)')
             axis.set_ylabel(config['unit'])
             style_axes_legend(axis)
             axis.grid(True, linestyle='--', alpha=0.22)

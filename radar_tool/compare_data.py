@@ -34,7 +34,7 @@ from .schemas import TruthReviewConfig
 from .logger import get_logger
 from .ui_theme import set_button_icon, style_primary_button
 from .compare_core import (
-    MAX_PLOT_POINTS, METRIC_BY_KEY, METRIC_COLUMN_ALIASES, METRIC_DEFINITIONS, TruthReviewWorker, _compute_truth_review, _decimate_plot_arrays, _estimate_fixed_scale_alignment, _normalize_column_name, _paired_outlier_mask, _sample_mapping, find_metric_column, resample_gps_to_radar_cadence
+    MAX_PLOT_POINTS, METRIC_BY_KEY, METRIC_COLUMN_ALIASES, METRIC_DEFINITIONS, TruthReviewWorker, _compute_truth_review, _decimate_plot_arrays, _estimate_fixed_scale_alignment, _normalize_column_name, _paired_outlier_mask, _sample_mapping, find_metric_column, resample_values_to_rate
 )
 logger = get_logger("compare_analysis")
 
@@ -183,7 +183,7 @@ class CompareDataMixin:
                         # 插入到时间单位行
                         parent_layout = self.combo_cmp_truth_time_unit.parent().layout()
                         if parent_layout is not None:
-                            parent_layout.addWidget(self._lbl_time_unit_hint, 2, 2)
+                            parent_layout.addWidget(self._lbl_time_unit_hint, 0, 0, 1, 4)
                     self._lbl_time_unit_hint.setText(
                         f'已按差值量级推断（中位差值 {median_diff:.4g}）'
                     )
