@@ -719,6 +719,86 @@ class TruthReviewPanelTests(unittest.TestCase):
             )
             host.close()
 
+    def test_export_zero_five_grid_uses_gps_target_not_radar_cadence(self):
+        """Discriminating: GPS target 50 Hz ≠ radar target 100 Hz → 05 step = 20 ms."""
+        with tempfile.TemporaryDirectory() as directory:
+            host = TruthReviewHost()
+            duration_s = 1.0
+            radar_existing_hz = 1.0 / 0.128
+            n_radar = int(duration_s * radar_existing_hz) + 1
+            radar_t = np.arange(n_radar, dtype=float) / radar_existing_hz
+            signal = lambda t: 100.0 + np.sin(2 * np.pi * 0.5 * t)
+            host.compare_test_filepath = os.path.join(directory, 'RADAR_D.txt')
+            host.compare_truth_filepath = os.path.join(directory, 'GPS_D.txt')
+            host.compare_test_df = pd.DataFrame({'目标距离': signal(radar_t)})
+            gps_t = np.arange(0.0, duration_s + 1e-9, 0.256)
+            host.compare_truth_df = pd.DataFrame({
+                '时间': gps_t,
+                '距离': signal(gps_t),
+            })
+            host._refresh_compare_column_combos()
+            for key in ('speed', 'azimuth', 'elevation'):
+                host.compare_mapping_widgets[key]['enabled'].setChecked(False)
+            host.combo_cmp_method.setCurrentIndex(
+                host.combo_cmp_method.findData('single_point')
+            )
+            # ms units: radar target 100 Hz → 10 ms; GPS target 50 Hz → 20 ms.
+            host.spin_cmp_radar_target.setValue(10.0)
+            host.spin_cmp_gps_target.setValue(20.0)
+            self._run_two_stages(host)
+            summary = host.compare_last_metrics
+            self.assertAlmostEqual(summary['radar_target_hz'], 100.0)
+            self.assertAlmostEqual(summary['gps_target_hz'], 50.0)
+
+            export_root = os.path.join(directory, '完整结果')
+            os.makedirs(export_root)
+            with patch(
+                'radar_tool.compare_analysis.QFileDialog.getExistingDirectory',
+                return_value=export_root,
+            ):
+                host.export_compare_result()
+
+            batches = [
+                os.path.join(export_root, name)
+                for name in os.listdir(export_root)
+                if os.path.isdir(os.path.join(export_root, name))
+            ]
+            self.assertEqual(len(batches), 1)
+            batch = batches[0]
+            gps_interp = pd.read_csv(
+                os.path.join(batch, '05_GPS时间插值数据.csv'), encoding='utf-8-sig'
+            )
+            index = gps_interp[
+                'GPS插值样点索引(gps_interpolated_sample_index)'
+            ].to_numpy()
+            np.testing.assert_array_equal(index, np.arange(len(index)))
+            time_ms = gps_interp[
+                'GPS插值相对时间毫秒(gps_interpolated_time_ms)'
+            ].to_numpy()
+            self.assertGreater(len(time_ms), 1)
+            step_ms = float(np.median(np.diff(time_ms)))
+            # GPS target 50 Hz → 20 ms; radar target would be 10 ms.
+            self.assertAlmostEqual(step_ms, 20.0, places=6)
+            self.assertNotAlmostEqual(step_ms, 10.0, places=6)
+            # Radar-side relative time on 01 uses radar target cadence (10 ms).
+            final_table = pd.read_csv(
+                os.path.join(batch, '01_真值复核结果.csv'), encoding='utf-8-sig'
+            )
+            radar_time = final_table[
+                '雷达相对时间秒(radar_relative_time_s)'
+            ].to_numpy()
+            self.assertGreater(len(radar_time), 1)
+            radar_step_s = float(np.median(np.diff(radar_time)))
+            self.assertAlmostEqual(radar_step_s, 0.01, places=6)
+            with open(
+                os.path.join(batch, '00_导出元数据.json'), encoding='utf-8'
+            ) as handle:
+                metadata = json.load(handle)
+            rate_cfg = metadata['parameters']['rate_configuration']
+            self.assertAlmostEqual(rate_cfg['radar_target_hz'], 100.0)
+            self.assertAlmostEqual(rate_cfg['gps_target_hz'], 50.0)
+            host.close()
+
     def test_rate_unit_toggle_converts_between_ms_and_hz(self):
         host = TruthReviewHost()
         self.assertEqual(host.combo_cmp_rate_unit.currentData(), 'ms')
