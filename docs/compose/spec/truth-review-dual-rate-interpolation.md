@@ -1,6 +1,6 @@
 ---
 feature: truth-review-dual-rate-interpolation
-status: in-progress
+status: delivered
 updated: 2026-07-16
 source: feature/truth-review-dual-rate-interpolation
 ---
@@ -9,7 +9,12 @@ source: feature/truth-review-dual-rate-interpolation
 
 ## Report
 
-[Not finalized yet]
+**What was built** — 数据真值复核页支持雷达/GPS 各自从现有帧率插值到各自独立目标帧率（Hz/ms 切换联动），GPS 时间来源可选时间列或帧率；双侧插值后在秒域完成粗/精时间域对齐（公开 mapping 仍以雷达目标样点表示偏移）；导出 00/03/04/05/09 与统计/图反映双侧四频率与 GPS 时间来源；帧率模式 UTC 列写 NaN；05 明确为 GPS 单侧目标频率网格产物。
+
+**Verification** —
+- `pytest tests/test_truth_review.py tests/test_truth_review_panel.py -q` → **31 passed**
+- `pytest tests/ -q` → 251 passed, 15 skipped, 1 failed `test_release_pipeline.py::test_dependency_lock_hashes_are_current` → **PRE-EXISTING**（基线 619bfc6 同样失败，与本特性无关）
+- Review：独立 subagent 三轮，最终 **APPROVE**（T1–T7 验收齐；首轮/次轮指出 T5 导出断言缺口与 05 网格非判别性，已补 `test_export_zero_five_grid_uses_gps_target_not_radar_cadence` 等修复）
 
 ## [S1] Problem
 
@@ -154,14 +159,16 @@ payload 新增键：`radar_existing_hz`、`radar_target_hz`、`gps_existing_hz`�
 
 ## Tasks
 
-- [ ] T1: compare_core 双侧重采样与秒域对齐核心 — acceptance: `resample_values_to_rate` 单测通过；`_compute_truth_review` 在「相同目标帧率」与「不同目标帧率」两组 payload 下均产出正确秒域 mapping 与结果行数；`metrics_summary` 含全部新字段 (covers: S2.2, S2.3, S2.4)
-- [ ] T2: UI 四频率/单位联动/GPS 时间来源控件 — acceptance: 面板测试断言 Hz↔ms 切换换算正确、时间来源切换联动禁用、payload 携带新键；busy 列表与失效联动覆盖新控件 (covers: S2.1)
-- [ ] T3: compare_workers / compare_data 接线 — acceptance: 粗+精两阶段在「不同目标帧率」数据上端到端跑通（panel 测试）；时间来源=帧率时不再强制时间列 (covers: S2.1, S2.4)
-- [ ] T4: compare_plot 统计与横轴秒域化 — acceptance: raw/interpolation 图横轴为相对秒；stats 文案含双侧四频率与 GPS 时间来源；结果图仍用雷达目标样点轴 (covers: S2.5)
-- [ ] T5: compare_export 导出扩展 — acceptance: 导出测试断言 `rate_configuration` 存在、05 网格=GPS 目标频率、帧率模式 UTC 全 NaN、column 模式 UTC 数值正确、03 含雷达相对时间秒列 (covers: S2.6)
-- [ ] T6: 测试基线修复与新增覆盖 — acceptance: `pytest tests/test_truth_review.py tests/test_truth_review_panel.py` 全绿；新增相同/不同帧率、Hz/ms 联动、GPS 双时间来源用例 (covers: S2.2, S2.3, S2.1)
-- [ ] T7: 设计文档同步 — acceptance: 设计文档中 1:1 节拍/单一间隔/05 语义表述已改为本 Spec 模型 (covers: S2.8) — depends: T1–T5
+- [x] T1: compare_core 双侧重采样与秒域对齐核心 — acceptance: `resample_values_to_rate` 单测通过；`_compute_truth_review` 在「相同目标帧率」与「不同目标帧率」两组 payload 下均产出正确秒域 mapping 与结果行数；`metrics_summary` 含全部新字段 (covers: S2.2, S2.3, S2.4)
+- [x] T2: UI 四频率/单位联动/GPS 时间来源控件 — acceptance: 面板测试断言 Hz↔ms 切换换算正确、时间来源切换联动禁用、payload 携带新键；busy 列表与失效联动覆盖新控件 (covers: S2.1)
+- [x] T3: compare_workers / compare_data 接线 — acceptance: 粗+精两阶段在「不同目标帧率」数据上端到端跑通（panel 测试）；时间来源=帧率时不再强制时间列 (covers: S2.1, S2.4)
+- [x] T4: compare_plot 统计与横轴秒域化 — acceptance: raw/interpolation 图横轴为相对秒；stats 文案含双侧四频率与 GPS 时间来源；结果图仍用雷达目标样点轴 (covers: S2.5)
+- [x] T5: compare_export 导出扩展 — acceptance: 导出测试断言 `rate_configuration` 存在、05 网格=GPS 目标频率、帧率模式 UTC 全 NaN、column 模式 UTC 数值正确、03 含雷达相对时间秒列 (covers: S2.6)
+- [x] T6: 测试基线修复与新增覆盖 — acceptance: `pytest tests/test_truth_review.py tests/test_truth_review_panel.py` 全绿；新增相同/不同帧率、Hz/ms 联动、GPS 双时间来源用例 (covers: S2.2, S2.3, S2.1)
+- [x] T7: 设计文档同步 — acceptance: 设计文档中 1:1 节拍/单一间隔/05 语义表述已改为本 Spec 模型 (covers: S2.8) — depends: T1–T5
 
 ## Journey log
 
-None
+- Review 首轮指出 T5 仅有配置元数据断言、缺 05 网格与帧率模式 UTC 用例；补测后次轮指出「两侧目标相同时 05 步长断言无法区分 GPS 目标与雷达节拍」——导出验收必须用 `gps_target ≠ radar_target` 的判别性样例（`test_export_zero_five_grid_uses_gps_target_not_radar_cadence`）。
+- UI 左栏新增四频率后在 1400×900 下出现滚动条（TR-04）：通过合并备选维度入操作区、压缩组间距与 spin 最大宽度收回无滚动；后续加控件需复测 `test_initial_split_shows_complete_left_control_panel`。
+- `PowerShell` 批量 `Get-Content/Set-Content` 会破坏 UTF-8 中文源文件，编辑必须走 Edit 工具或显式 UTF-8 脚本。
