@@ -105,7 +105,15 @@ _CJK_FONT_STACK = resolve_cjk_font_stack()
 # 公开只读别名，便于测试与截图脚本查询实际生效的字体链。
 CJK_FONT_STACK = _CJK_FONT_STACK
 
-MATPLOTLIB_RC_PARAMS = {
+# ---------------------------------------------------------------------------
+# 双样式 profile（方案 A · 步骤 ①）
+# - UI_RC_PARAMS / MATPLOTLIB_RC_PARAMS：屏幕预览（SaaS UI 观感，全局 rcParams）
+# - PAPER_RC_PARAMS：论文/报告导出（icarus paperfig + 本项目 CJK 字体链）
+# 单一源头：面板禁止再手写 rcParams / 字号 / 线宽字面量。
+# ---------------------------------------------------------------------------
+
+# 屏幕预览（历史名 MATPLOTLIB_RC_PARAMS 保留，避免破坏既有测试与入口）
+UI_RC_PARAMS = {
     # 字体
     'font.family': _CJK_FONT_STACK,
     'font.sans-serif': _CJK_FONT_STACK,
@@ -143,4 +151,89 @@ MATPLOTLIB_RC_PARAMS = {
     # 导出
     'pdf.fonttype': 42,
     'ps.fonttype': 42,
+    'svg.fonttype': 'none',
 }
+
+MATPLOTLIB_RC_PARAMS = UI_RC_PARAMS
+
+# 论文导出：chrome 参考 icarus `paperfig.mplstyle`（矢量可编辑、内向刻度、
+# 近黑墨色、紧 bbox）；字体链与系列色板沿用本项目 CJK/CHART_PALETTE，
+# 保证中文不方框、与预览色序一致。
+PAPER_RC_PARAMS = {
+    # 字体（CJK 链与 UI 一致，运行时已裁剪）
+    'font.family': _CJK_FONT_STACK,
+    'font.sans-serif': _CJK_FONT_STACK,
+    'font.serif': _CJK_FONT_STACK,
+    'font.size': 10,
+    'axes.titlesize': 11,
+    'axes.titleweight': 'bold',
+    'axes.titlepad': 6,
+    'axes.labelsize': 10,
+    'axes.labelpad': 3,
+    'xtick.labelsize': 9,
+    'ytick.labelsize': 9,
+    'legend.fontsize': 9,
+    'axes.unicode_minus': False,
+    'mathtext.fontset': 'cm',
+    # 系列色与 UI 同源（color_idx 显式上色时以绘图项为准）
+    'axes.prop_cycle': cycler(color=CHART_PALETTE),
+    'lines.linewidth': 1.6,
+    'lines.markersize': 4.0,
+    'lines.solid_capstyle': 'round',
+    'lines.antialiased': True,
+    'patch.linewidth': 0.8,
+    # 画布
+    'figure.dpi': 150,
+    'savefig.dpi': 600,
+    'savefig.bbox': 'tight',
+    'savefig.pad_inches': 0.04,
+    'figure.facecolor': 'white',
+    'savefig.facecolor': 'white',
+    'axes.facecolor': 'white',
+    # 近黑墨色（非纯 #000）
+    'axes.edgecolor': '#3A3A3A',
+    'axes.labelcolor': '#1A1A1A',
+    'axes.titlecolor': '#111111',
+    'axes.linewidth': 0.9,
+    'text.color': '#1A1A1A',
+    'xtick.color': '#3A3A3A',
+    'ytick.color': '#3A3A3A',
+    'axes.spines.top': False,
+    'axes.spines.right': False,
+    # 刻度向内 + 次刻度（icarus）
+    'xtick.direction': 'in',
+    'ytick.direction': 'in',
+    'xtick.major.size': 3.5,
+    'ytick.major.size': 3.5,
+    'xtick.minor.visible': True,
+    'ytick.minor.visible': True,
+    'xtick.minor.size': 2.0,
+    'ytick.minor.size': 2.0,
+    # 网格在数据之下、实线低透明（论文常见）
+    'axes.grid': True,
+    'axes.axisbelow': True,
+    'grid.linestyle': '-',
+    'grid.alpha': 0.22,
+    'grid.color': '#C2C2C2',
+    'grid.linewidth': 0.55,
+    # 图例：半透明描边框，利于叠在数据上
+    'legend.frameon': True,
+    'legend.framealpha': 0.85,
+    'legend.facecolor': 'white',
+    'legend.edgecolor': '#CCCCCC',
+    'legend.fancybox': False,
+    'legend.borderpad': 0.4,
+    # 矢量导出：文字保持可编辑
+    'pdf.fonttype': 42,
+    'ps.fonttype': 42,
+    'svg.fonttype': 'none',
+}
+
+
+def get_style_params(profile: str = 'ui'):
+    """按 profile 返回 rcParams 副本：``'ui'`` | ``'paper'``。"""
+    if profile == 'paper':
+        return dict(PAPER_RC_PARAMS)
+    if profile == 'ui':
+        return dict(UI_RC_PARAMS)
+    raise ValueError(f'未知样式 profile: {profile!r}')

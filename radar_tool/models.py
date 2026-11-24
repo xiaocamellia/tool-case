@@ -98,3 +98,10 @@ class PlotViewRecord:
     display_stack: object = None
     table_view: object = None
     table_model: object = None
+    # 子图布局（方案 A · 步骤 ②）：行列 + 同图共享轴
+    subplot_rows: int = 1
+    subplot_cols: int = 1
+    sharex: bool = False
+    sharey: bool = False
+    # 曲线如何铺到子图：'auto' 轮转分配 / 'all' 全部画在第一格
+    subplot_mode: str = 'auto'

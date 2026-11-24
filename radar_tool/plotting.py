@@ -1,10 +1,27 @@
-"""Shared Matplotlib canvas and figure-format helpers (legend, font, size, naming)."""
-import os
+"""Shared Matplotlib canvas and figure-format helpers (legend, font, size, naming).
 
+样式双 profile（方案 A · 步骤 ①）：
+- 屏幕预览：全局 UI rcParams（``run.configure_matplotlib``）
+- 导出：``paper_style()`` 上下文内重绘 + savefig（icarus paperfig chrome）
+面板不得手写字号/线宽/rcParams 字面量，一律走本模块与 ``app_config``。
+"""
+from __future__ import annotations
+
+import os
+from contextlib import contextmanager
+
+import numpy as np
+from matplotlib import rc_context
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 
-from .app_config import COLORS, LINESTYLES
+from .app_config import (
+    COLORS,
+    LINESTYLES,
+    PAPER_RC_PARAMS,
+    UI_RC_PARAMS,
+    get_style_params,
+)
 
 # 图片尺寸预设（宽、高，单位英寸）
 FIG_SIZE_PRESETS = {
@@ -31,8 +48,147 @@ EXPORT_WIDTH_PRESETS_CM = {
     '24 cm': 24.0,
 }
 
-LEGEND_FONT_SIZE = 8.0
+LEGEND_FONT_SIZE = 8.0  # 预览图例；导出走 paper rc 的 legend.fontsize
 _SERIES_LABEL_STEM_LIMIT = 16
+
+
+@contextmanager
+def paper_style():
+    """论文导出样式上下文（临时覆盖 rcParams，退出后恢复）。"""
+    with rc_context(rc=dict(PAPER_RC_PARAMS)):
+        yield
+
+
+@contextmanager
+def ui_style():
+    """屏幕预览样式上下文（与全局 UI rcParams 同源）。"""
+    with rc_context(rc=dict(UI_RC_PARAMS)):
+        yield
+
+
+@contextmanager
+def style_profile(profile: str = 'ui'):
+    """按 ``'ui'`` / ``'paper'`` 切换样式 profile。"""
+    with rc_context(rc=get_style_params(profile)):
+        yield
+
+
+def savefig_paper(figure, filepath, dpi=None, **kwargs):
+    """在 paper_style 下导出（不改全局 rcParams）。
+
+    注意：rc_context 只影响 savefig 时仍读取 rc 的属性（如部分文本布局）；
+    **已绘制 artist 的字号/线宽在绘制时已固化**。因此导出前应在
+    ``paper_style()`` 内先 ``redraw`` 再调用本函数；若 figure 已按
+    paper 重绘，本函数仅负责参数与落盘。
+    """
+    rc = dict(PAPER_RC_PARAMS)
+    if dpi is not None:
+        rc['savefig.dpi'] = dpi
+    kwargs.setdefault('bbox_inches', 'tight')
+    kwargs.setdefault('facecolor', 'white')
+    kwargs.setdefault('edgecolor', 'none')
+    with rc_context(rc=rc):
+        figure.savefig(filepath, **kwargs)
+
+
+def _safe_color(value, fallback='#1A1A1A'):
+    """rc 中 color 可能为 'auto'，不能直接喂给 set_* color=。"""
+    if value is None or (isinstance(value, str) and value == 'auto'):
+        return fallback
+    return value
+
+
+def restyle_axes_from_rc(ax):
+    """把**当前 rcParams** 的字号/颜色/chrome 刷到已存在的 axes 上。
+
+    用于「figure 已画完、导出前才切 paper_style」的路径：
+    显式传入的 fontsize 在绘制时已固化，rc_context 不会改它们。
+    """
+    import matplotlib as mpl
+    rp = mpl.rcParams
+    title = ax.get_title()
+    if title:
+        ax.set_title(
+            title,
+            fontsize=rp['axes.titlesize'],
+            fontweight=rp.get('axes.titleweight', 'normal'),
+            color=_safe_color(rp.get('axes.titlecolor', rp['text.color']),
+                              _safe_color(rp['text.color'], '#111111')),
+        )
+    if ax.get_xlabel():
+        ax.set_xlabel(ax.get_xlabel(), fontsize=rp['axes.labelsize'],
+                      color=_safe_color(rp['axes.labelcolor']))
+    if ax.get_ylabel():
+        ax.set_ylabel(ax.get_ylabel(), fontsize=rp['axes.labelsize'],
+                      color=_safe_color(rp['axes.labelcolor']))
+    for axis in (ax.xaxis, ax.yaxis):
+        tick_size = rp['xtick.labelsize'] if axis is ax.xaxis else rp['ytick.labelsize']
+        tick_color = _safe_color(rp['xtick.color'] if axis is ax.xaxis else rp['ytick.color'])
+        tick_dir = rp['xtick.direction'] if axis is ax.xaxis else rp['ytick.direction']
+        tick_major = rp['xtick.major.size'] if axis is ax.xaxis else rp['ytick.major.size']
+        for label in axis.get_ticklabels():
+            label.set_fontsize(tick_size)
+            label.set_color(tick_color)
+        axis.set_tick_params(direction=tick_dir, major_size=tick_major,
+                             color=tick_color)
+    for side in ('top', 'right', 'bottom', 'left'):
+        spine = ax.spines.get(side)
+        if spine is None:
+            continue
+        spine.set_visible(bool(rp.get(f'axes.spines.{side}', side not in ('top', 'right'))))
+        if spine.get_visible():
+            spine.set_color(_safe_color(rp['axes.edgecolor'], '#3A3A3A'))
+            spine.set_linewidth(rp['axes.linewidth'])
+    legend = ax.get_legend()
+    if legend is not None:
+        legend.prop.set_size(rp['legend.fontsize'])
+        legend.set_frameon(bool(rp['legend.frameon']))
+        if rp['legend.frameon']:
+            frame = legend.get_frame()
+            frame.set_facecolor(_safe_color(rp['legend.facecolor'], 'white'))
+            frame.set_edgecolor(_safe_color(rp['legend.edgecolor'], '#CCCCCC'))
+            frame.set_alpha(float(rp['legend.framealpha']))
+    for line in ax.lines:
+        lw = float(line.get_linewidth())
+        if lw >= 1.0:
+            line.set_linewidth(max(rp['lines.linewidth'] * (lw / 1.4), 0.8))
+    if bool(rp['axes.grid']):
+        ax.grid(
+            True,
+            linestyle=rp['grid.linestyle'],
+            alpha=rp['grid.alpha'],
+            color=_safe_color(rp['grid.color'], '#C2C2C2'),
+            linewidth=rp['grid.linewidth'],
+        )
+        ax.set_axisbelow(bool(rp.get('axes.axisbelow', True)))
+
+
+def restyle_figure_from_rc(figure):
+    """按当前 rc 刷新 figure 内全部 axes（导出前在 paper_style 内调用）。"""
+    for ax in figure.axes:
+        # colorbar 等非数据轴可能没有 title 语义，仍安全
+        try:
+            restyle_axes_from_rc(ax)
+        except Exception:
+            continue
+    return figure
+
+
+def export_figure(figure, filepath, dpi=600, profile='paper'):
+    """统一导出入口：按 profile 刷样式后 savefig。"""
+    ctx = paper_style if profile == 'paper' else ui_style
+    with ctx():
+        restyle_figure_from_rc(figure)
+        rc = get_style_params(profile)
+        if dpi is not None:
+            pass  # dpi 走参数
+        figure.savefig(
+            filepath,
+            dpi=dpi if dpi is not None else rc.get('savefig.dpi', 600),
+            bbox_inches='tight',
+            facecolor='white',
+            edgecolor='none',
+        )
 
 
 def compact_series_label(file_label, col_name):
@@ -56,11 +212,11 @@ def default_export_basename(file_label, col_names):
     return name or 'plot'
 
 
-def style_axes_legend(ax, fontsize=LEGEND_FONT_SIZE, loc='upper right'):
-    """统一图例样式：小字号、无边框（V2 §4.14），默认置于图内右上角。
+def style_axes_legend(ax, fontsize=None, loc='upper right'):
+    """统一图例样式，默认置于图内右上角。
 
-    颜色、字号、字族全部来自 ``app_config.MATPLOTLIB_RC_PARAMS``，
-    这里不再写任何字面色值，避免与全局 rcParams 形成两套口径。
+    ``fontsize=None`` 时跟随当前 rcParams（预览 UI / 导出 paper 各自的
+    legend.fontsize），面板不再传字面字号。颜色来自 rc，不写字面色值。
     """
     handles, labels = ax.get_legend_handles_labels()
     if not handles:
@@ -68,13 +224,13 @@ def style_axes_legend(ax, fontsize=LEGEND_FONT_SIZE, loc='upper right'):
     legend = ax.get_legend()
     if legend is not None:
         legend.remove()
-    legend = ax.legend(
-        handles,
-        labels,
-        loc=loc,
-        fontsize=fontsize,
-        frameon=False,
-    )
+    kwargs = {'loc': loc}
+    if fontsize is not None:
+        kwargs['fontsize'] = fontsize
+    else:
+        # paper profile 带描边框；UI 预览保持无框（与全局 legend.frameon 一致）
+        pass
+    legend = ax.legend(handles, labels, **kwargs)
     return legend
 
 
@@ -104,11 +260,205 @@ def scaled_size_for_width(figure, width_cm):
 
 
 class MatplotlibCanvas(FigureCanvas):
-    """Embedded matplotlib canvas."""
+    """Embedded matplotlib canvas.
 
-    def __init__(self, parent=None):
+    默认单轴 ``axes``（步骤 ② 起可通过 ``setup_axes`` 换成 GridSpec 多轴；
+    在此之前保持与旧代码兼容的 ``.axes`` 属性）。
+    """
+
+    def __init__(self, parent=None, nrows: int = 1, ncols: int = 1,
+                 sharex: bool = False, sharey: bool = False):
         self.figure = Figure(figsize=FIG_SIZE_PRESETS['默认'], dpi=160, facecolor='white')
-        self.axes = self.figure.add_subplot(111)
+        self._nrows = max(1, int(nrows))
+        self._ncols = max(1, int(ncols))
+        self._sharex = bool(sharex)
+        self._sharey = bool(sharey)
+        self._axes_list = []
+        self.axes = None
+        self._build_axes_grid()
         super().__init__(self.figure)
         self.setParent(parent)
         self.figure.tight_layout(pad=1.2)
+
+    @property
+    def axes_list(self):
+        """按行优先顺序的全部子图轴。"""
+        return list(self._axes_list)
+
+    @property
+    def layout_shape(self):
+        return (self._nrows, self._ncols)
+
+    def _build_axes_grid(self):
+        self.figure.clear()
+        self._axes_list = []
+        if self._nrows == 1 and self._ncols == 1:
+            ax = self.figure.add_subplot(111)
+            self._axes_list = [ax]
+            self.axes = ax
+            return
+        share_kw = {}
+        if self._sharex:
+            share_kw['sharex'] = True
+        if self._sharey:
+            share_kw['sharey'] = True
+        # matplotlib subplots(sharex=True) 在 True 时共享；False 时不传
+        if self._sharex and self._sharey:
+            axes = self.figure.subplots(self._nrows, self._ncols, sharex=True, sharey=True)
+        elif self._sharex:
+            axes = self.figure.subplots(self._nrows, self._ncols, sharex=True)
+        elif self._sharey:
+            axes = self.figure.subplots(self._nrows, self._ncols, sharey=True)
+        else:
+            axes = self.figure.subplots(self._nrows, self._ncols)
+        import numpy as np
+        flat = np.atleast_1d(axes).ravel().tolist()
+        self._axes_list = flat
+        # 兼容旧代码：.axes 指向左上角（或第一格），多轴时另用 axes_list
+        self.axes = flat[0]
+
+    def setup_axes(self, nrows: int = 1, ncols: int = 1,
+                   sharex: bool = False, sharey: bool = False):
+        """重建子图网格；返回 axes_list。布局或共享轴变化时调用。"""
+        nrows = max(1, int(nrows))
+        ncols = max(1, int(ncols))
+        sharex = bool(sharex)
+        sharey = bool(sharey)
+        if (nrows, ncols, sharex, sharey) == (
+            self._nrows, self._ncols, self._sharex, self._sharey
+        ) and self._axes_list:
+            return self.axes_list
+        self._nrows, self._ncols = nrows, ncols
+        self._sharex, self._sharey = sharex, sharey
+        self._build_axes_grid()
+        self.figure.tight_layout(pad=1.2)
+        self.draw_idle()
+        return self.axes_list
+
+    @property
+    def share_flags(self):
+        return (self._sharex, self._sharey)
+
+    def clear_all_axes(self):
+        for ax in self._axes_list:
+            ax.clear()
+
+
+class PlotLinker:
+    """跨 Figure 页签同步 xlim/ylim（联动开/关可选）。
+
+    同图 sharex/sharey 由 matplotlib 原生处理；本类只管跨 Figure，
+    用 ``_syncing`` 防止回调递归。
+    """
+
+    def __init__(self):
+        self._canvases = []
+        self._enabled = False
+        self._syncing = False
+        self._callbacks = {}
+
+    @property
+    def enabled(self):
+        return self._enabled
+
+    def set_enabled(self, enabled: bool):
+        enabled = bool(enabled)
+        if enabled == self._enabled:
+            return
+        self._enabled = enabled
+        if enabled:
+            for c in list(self._canvases):
+                self._attach_canvas(c)
+        else:
+            self._detach_all()
+
+    def register(self, canvas):
+        if canvas is None or any(c is canvas for c in self._canvases):
+            return
+        self._canvases.append(canvas)
+        if self._enabled:
+            self._attach_canvas(canvas)
+
+    def unregister(self, canvas):
+        self._detach_canvas(canvas)
+        self._canvases = [c for c in self._canvases if c is not canvas]
+
+    def clear(self):
+        self._detach_all()
+        self._canvases = []
+
+    def _iter_axes(self, canvas):
+        axes_list = getattr(canvas, 'axes_list', None)
+        if axes_list:
+            for ax in axes_list:
+                if ax is not None:
+                    yield ax
+        else:
+            ax = getattr(canvas, 'axes', None)
+            if ax is not None:
+                yield ax
+
+    def _attach_canvas(self, canvas):
+        for ax in self._iter_axes(canvas):
+            key = id(ax)
+            if key in self._callbacks:
+                continue
+
+            def on_xlim(changed_ax):
+                self._propagate('x', changed_ax)
+
+            def on_ylim(changed_ax):
+                self._propagate('y', changed_ax)
+
+            cx = ax.callbacks.connect('xlim_changed', on_xlim)
+            cy = ax.callbacks.connect('ylim_changed', on_ylim)
+
+            def _disconnect(cx=cx, cy=cy, ax=ax):
+                try:
+                    ax.callbacks.disconnect(cx)
+                    ax.callbacks.disconnect(cy)
+                except Exception:
+                    pass
+
+            self._callbacks[key] = _disconnect
+
+    def _detach_canvas(self, canvas):
+        for ax in self._iter_axes(canvas):
+            disconnect = self._callbacks.pop(id(ax), None)
+            if disconnect:
+                disconnect()
+
+    def _detach_all(self):
+        for disconnect in list(self._callbacks.values()):
+            try:
+                disconnect()
+            except Exception:
+                pass
+        self._callbacks.clear()
+
+    def _propagate(self, axis: str, source_ax):
+        if not self._enabled or self._syncing:
+            return
+        self._syncing = True
+        try:
+            if axis == 'x':
+                lo, hi = source_ax.get_xlim()
+            else:
+                lo, hi = source_ax.get_ylim()
+            for canvas in self._canvases:
+                for ax in self._iter_axes(canvas):
+                    if ax is source_ax:
+                        continue
+                    if axis == 'x':
+                        if ax.get_xlim() != (lo, hi):
+                            ax.set_xlim(lo, hi)
+                    else:
+                        if ax.get_ylim() != (lo, hi):
+                            ax.set_ylim(lo, hi)
+                canvas.draw_idle()
+        finally:
+            self._syncing = False
+
+
+# 进程内单例：各绘图页共用
+PLOT_LINKER = PlotLinker()
