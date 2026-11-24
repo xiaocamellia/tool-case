@@ -32,7 +32,7 @@ from .background_tasks import (
     ensure_task_can_start, register_background_task, task_result_is_current,
 )
 from .compare_core import (
-    MAX_PLOT_POINTS, METRIC_BY_KEY, METRIC_COLUMN_ALIASES, METRIC_DEFINITIONS, TruthReviewWorker, _compute_truth_review, _decimate_plot_arrays, _estimate_fixed_scale_alignment, _normalize_column_name, _paired_outlier_mask, _sample_mapping, find_metric_column, resample_gps_to_radar_cadence
+    MAX_PLOT_POINTS, METRIC_BY_KEY, METRIC_COLUMN_ALIASES, METRIC_DEFINITIONS, TruthReviewWorker, _compute_truth_review, _decimate_plot_arrays, _estimate_fixed_scale_alignment, _normalize_column_name, _paired_outlier_mask, _sample_mapping, find_metric_column, resample_values_to_rate
 )
 logger = get_logger("compare_analysis")
 
@@ -70,12 +70,24 @@ class CompareWorkerMixin:
 
             source_indices = self._current_compare_radar_source_indices().astype(float)
             radar_sample = source_indices - source_indices[0]
+            gps_time_source = (
+                self.combo_cmp_gps_time_source.currentData() or 'column'
+            )
             time_column = self.combo_cmp_truth_time.currentData()
-            if time_column is None:
-                raise ValueError('GPS 时间列未选择；默认应为真值文件第一列')
-            gps_time = pd.to_numeric(
-                self.compare_truth_df[time_column], errors='coerce'
-            ).to_numpy(dtype=float)
+            if gps_time_source == 'column':
+                if time_column is None:
+                    raise ValueError('GPS 时间列未选择；默认应为真值文件第一列')
+                gps_time = pd.to_numeric(
+                    self.compare_truth_df[time_column], errors='coerce'
+                ).to_numpy(dtype=float)
+                gps_time_column = str(time_column)
+                gps_time_unit = self.combo_cmp_truth_time_unit.currentData()
+            else:
+                gps_time = np.arange(
+                    len(self.compare_truth_df), dtype=float
+                )
+                gps_time_column = ''
+                gps_time_unit = 's'
             ref_radar = pd.to_numeric(radar_df[reference['radar_col']], errors='coerce').to_numpy(dtype=float)
             ref_truth = pd.to_numeric(self.compare_truth_df[reference['truth_col']], errors='coerce').to_numpy(dtype=float)
             radar_valid = int(np.count_nonzero(np.isfinite(ref_radar)))
@@ -101,9 +113,21 @@ class CompareWorkerMixin:
                 'stage': stage,
                 'radar_sample': radar_sample,
                 'gps_time': gps_time,
-                'gps_time_column': str(time_column),
-                'gps_time_unit': self.combo_cmp_truth_time_unit.currentData(),
-                'radar_interval_ms': float(self.spin_cmp_radar_interval.value()),
+                'gps_time_column': gps_time_column,
+                'gps_time_unit': gps_time_unit,
+                'gps_time_source': gps_time_source,
+                'radar_existing_hz': self._compare_rate_to_hz(
+                    self.spin_cmp_radar_existing
+                ),
+                'radar_target_hz': self._compare_rate_to_hz(
+                    self.spin_cmp_radar_target
+                ),
+                'gps_existing_hz': self._compare_rate_to_hz(
+                    self.spin_cmp_gps_existing
+                ),
+                'gps_target_hz': self._compare_rate_to_hz(
+                    self.spin_cmp_gps_target
+                ),
                 'series': series,
                 'reference_key': reference_key,
                 'reference_angular': bool(reference['angular']),
@@ -111,9 +135,8 @@ class CompareWorkerMixin:
                 'interpolation': self.combo_cmp_interpolation.currentData(),
                 'max_shift_ratio': float(self.spin_cmp_max_shift_ratio.value()),
                 'scale_span': float(self.spin_cmp_scale_span.value()),
-                # The alignment module uses generic historical "time" names;
-                # values passed here are deliberately in sample units.
-                'manual_offset_s': float(self.spin_cmp_manual_offset.value()),
+                # Time-domain offset: UI is in ms; alignment expects seconds.
+                'manual_offset_s': float(self.spin_cmp_manual_offset.value()) / 1000.0,
                 'outlier_threshold': float(self.spin_cmp_outlier_threshold.value()),
                 'additional_outlier_dimensions': (
                     self._selected_compare_additional_outlier_dimensions()
@@ -174,13 +197,24 @@ class CompareWorkerMixin:
             self.combo_cmp_method, self.combo_cmp_reference,
             self.combo_cmp_interpolation,
             self.combo_cmp_truth_time, self.combo_cmp_truth_time_unit,
-            self.spin_cmp_radar_interval, self.spin_cmp_outlier_threshold,
+            self.combo_cmp_rate_unit, self.combo_cmp_gps_time_source,
+            self.spin_cmp_radar_existing, self.spin_cmp_gps_existing,
+            self.spin_cmp_radar_target, self.spin_cmp_gps_target,
+            self.spin_cmp_outlier_threshold,
             self.btn_cmp_outlier_dimensions,
             self.spin_cmp_manual_offset, self.spin_cmp_max_shift_ratio,
             self.group_cmp_mapping,
         ):
             widget.setEnabled(not busy)
         if not busy:
+            # Restore GPS-source-dependent enablement without invalidating
+            # any result that just completed.
+            column_mode = (
+                self.combo_cmp_gps_time_source.currentData() or 'column'
+            ) == 'column'
+            self.combo_cmp_truth_time.setEnabled(column_mode)
+            self.combo_cmp_truth_time_unit.setEnabled(column_mode)
+            self.spin_cmp_gps_existing.setEnabled(not column_mode)
             self.btn_cmp_outlier_dimensions.setEnabled(
                 bool(self._available_compare_additional_outlier_metrics())
             )

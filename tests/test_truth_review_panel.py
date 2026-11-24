@@ -300,12 +300,16 @@ class TruthReviewPanelTests(unittest.TestCase):
 
         host.plot_compare_raw_data()
         axis = host.compare_figures['raw'].axes[0]
-        np.testing.assert_array_equal(axis.lines[0].get_xdata(), np.arange(12))
+        # Radar x is relative seconds (existing rate 128 ms).
+        np.testing.assert_allclose(
+            axis.lines[0].get_xdata(), np.arange(12) * 0.128
+        )
+        # GPS x is elapsed seconds from the time column (unit=s).
         np.testing.assert_allclose(
             axis.lines[1].get_xdata(),
-            np.asarray([0.0, 100.0, 101.0, 900.0, 901.0, 5000.0]) * 1000 / 128,
+            np.asarray([0.0, 100.0, 101.0, 900.0, 901.0, 5000.0]),
         )
-        self.assertIn('GPS 由时间列', axis.get_xlabel())
+        self.assertIn('相对时间', axis.get_xlabel())
         self.assertEqual(host.combo_cmp_truth_time.currentData(), '时间')
         host.close()
 
@@ -402,11 +406,12 @@ class TruthReviewPanelTests(unittest.TestCase):
         interpolation_axis = host.compare_figures['interpolation'].axes[0]
         self.assertEqual(len(interpolation_axis.lines), 2)
         self.assertIn('GPS 时间插值后', interpolation_axis.lines[1].get_label())
+        # GPS source times in seconds (256 ms cadence) and target grid (128 ms).
         np.testing.assert_allclose(
-            interpolation_axis.lines[0].get_xdata(), np.arange(10) * 2
+            interpolation_axis.lines[0].get_xdata(), np.arange(10) * 0.256
         )
-        np.testing.assert_array_equal(
-            interpolation_axis.lines[1].get_xdata(), np.arange(19)
+        np.testing.assert_allclose(
+            interpolation_axis.lines[1].get_xdata(), np.arange(19) * 0.128
         )
         host.close()
 
@@ -610,7 +615,107 @@ class TruthReviewPanelTests(unittest.TestCase):
                 gps_interpolated_table['GPS插值UTC时间(gps_interpolated_utc_time)'],
                 utc_time,
             )
+            # Dual-rate configuration is recorded in export metadata.
+            rate_cfg = metadata['parameters']['rate_configuration']
+            self.assertAlmostEqual(rate_cfg['radar_target_hz'], 1000.0 / 128.0)
+            self.assertAlmostEqual(rate_cfg['gps_target_hz'], 1000.0 / 128.0)
+            self.assertEqual(rate_cfg['gps_time_source'], 'column')
+            self.assertEqual(rate_cfg['interpolation'], 'linear')
+            # 03 carries radar relative time seconds.
+            radar_table = pd.read_csv(
+                os.path.join(batch, '03_雷达测量数据.csv'), encoding='utf-8-sig'
+            )
+            self.assertIn('雷达相对时间秒(radar_relative_time_s)', radar_table.columns)
             host.close()
+
+    def test_rate_unit_toggle_converts_between_ms_and_hz(self):
+        host = TruthReviewHost()
+        self.assertEqual(host.combo_cmp_rate_unit.currentData(), 'ms')
+        self.assertAlmostEqual(host.spin_cmp_radar_existing.value(), 128.0)
+        host.combo_cmp_rate_unit.setCurrentIndex(
+            host.combo_cmp_rate_unit.findData('Hz')
+        )
+        self.assertAlmostEqual(host.spin_cmp_radar_existing.value(), 1000.0 / 128.0, places=6)
+        self.assertAlmostEqual(host.spin_cmp_gps_target.value(), 1000.0 / 128.0, places=6)
+        self.assertEqual(host.spin_cmp_radar_existing.suffix(), ' Hz')
+        host.spin_cmp_radar_existing.setValue(10.0)
+        self.assertAlmostEqual(host._compare_rate_to_hz(host.spin_cmp_radar_existing), 10.0)
+        host.combo_cmp_rate_unit.setCurrentIndex(
+            host.combo_cmp_rate_unit.findData('ms')
+        )
+        self.assertAlmostEqual(host.spin_cmp_radar_existing.value(), 100.0, places=6)
+        self.assertAlmostEqual(host._compare_rate_to_hz(host.spin_cmp_radar_existing), 10.0)
+        host.close()
+
+    def test_gps_time_source_rate_disables_column_and_runs_without_it(self):
+        host = TruthReviewHost()
+        radar_time = np.arange(60, dtype=float) * 0.128
+        truth_idx = np.arange(30, dtype=float)
+        host.compare_test_df = pd.DataFrame({
+            '目标距离': 100.0 + np.sin(radar_time),
+        })
+        host.compare_truth_df = pd.DataFrame({
+            # Column present but unused in rate mode.
+            '时间': truth_idx * 0.256,
+            '距离': 100.0 + np.sin(truth_idx * 0.256),
+        })
+        host._refresh_compare_column_combos()
+        for key in ('speed', 'azimuth', 'elevation'):
+            host.compare_mapping_widgets[key]['enabled'].setChecked(False)
+        host.combo_cmp_gps_time_source.setCurrentIndex(
+            host.combo_cmp_gps_time_source.findData('rate')
+        )
+        self.assertFalse(host.combo_cmp_truth_time.isEnabled())
+        self.assertTrue(host.spin_cmp_gps_existing.isEnabled())
+        host.spin_cmp_gps_existing.setValue(256.0)
+        host.spin_cmp_gps_target.setValue(128.0)
+        host.spin_cmp_radar_target.setValue(128.0)
+
+        self._run_two_stages(host)
+
+        summary = host.compare_last_metrics
+        self.assertEqual(summary['gps_time_source'], 'rate')
+        self.assertEqual(summary['gps_time_column'], '')
+        self.assertAlmostEqual(summary['gps_target_hz'], 1000.0 / 128.0)
+        self.assertGreater(summary['metrics']['distance']['count'], 10)
+        host.close()
+
+    def test_different_target_frequencies_end_to_end(self):
+        """Radar target 100 Hz vs GPS target 50 Hz through the full panel flow."""
+        host = TruthReviewHost()
+        duration_s = 1.5
+        radar_existing_hz = 1.0 / 0.128
+        n_radar = int(duration_s * radar_existing_hz) + 1
+        radar_t = np.arange(n_radar, dtype=float) / radar_existing_hz
+        signal = lambda t: 100.0 + np.sin(2 * np.pi * 0.4 * t)
+        host.compare_test_df = pd.DataFrame({'目标距离': signal(radar_t)})
+        gps_t = np.arange(0.0, duration_s + 1e-9, 0.256)
+        host.compare_truth_df = pd.DataFrame({
+            '时间': gps_t,
+            '距离': signal(gps_t),
+        })
+        host._refresh_compare_column_combos()
+        for key in ('speed', 'azimuth', 'elevation'):
+            host.compare_mapping_widgets[key]['enabled'].setChecked(False)
+        host.combo_cmp_method.setCurrentIndex(
+            host.combo_cmp_method.findData('single_point')
+        )
+        # Default unit is ms: 100 Hz → 10 ms, 50 Hz → 20 ms; GPS existing
+        # default 256 ms matches the 0.256 s source cadence.
+        host.spin_cmp_radar_target.setValue(10.0)
+        host.spin_cmp_gps_target.setValue(20.0)
+
+        self._run_two_stages(host)
+
+        summary = host.compare_last_metrics
+        self.assertAlmostEqual(summary['radar_target_hz'], 100.0)
+        self.assertAlmostEqual(summary['gps_target_hz'], 50.0)
+        result = host.compare_last_result
+        expected_rows = int(np.floor(radar_t[-1] * 100.0)) + 1
+        self.assertEqual(len(result), expected_rows)
+        # Same underlying signal → small residual after time-domain alignment.
+        self.assertLess(summary['metrics']['distance']['rmse'], 0.08)
+        host.close()
 
 
 class MetricColumnMatchingTests(unittest.TestCase):
