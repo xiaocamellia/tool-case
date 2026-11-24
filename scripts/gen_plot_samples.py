@@ -17,7 +17,12 @@ import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
-from radar_tool.app_config import CJK_FONT_STACK, PAPER_RC_PARAMS, UI_RC_PARAMS
+from radar_tool.app_config import (
+    CJK_FONT_STACK,
+    PAPER_FONT_STACK,
+    PAPER_RC_PARAMS,
+    UI_RC_PARAMS,
+)
 from radar_tool.plotting import (
     export_figure,
     paper_style,
@@ -26,11 +31,22 @@ from radar_tool.plotting import (
 )
 
 
-def _ensure_cjk_font():
-    """确保样张中文走 CJK 链（独立进程未跑 configure_matplotlib 时）。"""
+def _ensure_ui_cjk_font():
+    """UI 样张：屏幕预览仍走项目 CJK 无衬线链（不覆盖 paper 字体）。"""
     import matplotlib as mpl
     for key in ('font.family', 'font.sans-serif', 'font.serif'):
         mpl.rcParams[key] = list(CJK_FONT_STACK)
+    mpl.rcParams['axes.unicode_minus'] = False
+
+
+def _ensure_paper_font():
+    """论文样张进程内显式写入 Times/宋体 链（防被 UI 全局 rc 污染）。"""
+    import matplotlib as mpl
+    # family 必须是具体列表，才能逐字 fallback（Latin→Times，CJK→SimSun）
+    mpl.rcParams['font.family'] = list(PAPER_FONT_STACK)
+    mpl.rcParams['font.serif'] = list(PAPER_FONT_STACK)
+    mpl.rcParams['font.sans-serif'] = list(PAPER_FONT_STACK)
+    mpl.rcParams['mathtext.fontset'] = 'stix'
     mpl.rcParams['axes.unicode_minus'] = False
 
 
@@ -77,11 +93,11 @@ def _make_subplots_fig():
 
 
 def main():
-    _ensure_cjk_font()
     out_dir = ROOT / 'artifacts' / 'plot_samples'
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1) UI 预览样张（PNG only，模拟屏幕）
+    # 1) UI 预览样张（PNG only，模拟屏幕）— 字体仍为 UI CJK 链
+    _ensure_ui_cjk_font()
     fig_ui = _make_fig()
     with ui_style():
         restyle_figure_from_rc(fig_ui)
@@ -89,10 +105,10 @@ def main():
                        facecolor='white')
     print('UI preview:', out_dir / 'preview_ui_style.png')
 
-    # 2) paper 三格式
+    # 2) paper 三格式 — Times + 宋体 + STIX
+    _ensure_paper_font()
     fig_p = _make_fig()
     with paper_style():
-        # 重绘以固化 paper 字号
         for ax in fig_p.axes:
             ax.clear()
         ax = fig_p.axes[0]
@@ -104,27 +120,34 @@ def main():
         ax.set_ylabel('幅度')
         ax.set_title('衰减正弦 — 样张')
         ax.legend(loc='upper right')
+        # 数学公式样例：验证 stix 与 Times 同族
+        ax.text(0.02, 0.05, r'$y=e^{-0.15t}\sin(t)$', transform=ax.transAxes,
+                fontsize=9)
         fig_p.tight_layout()
         for ext in ('png', 'pdf', 'svg'):
             path = out_dir / f'paper_single.{ext}'
-            export_figure(fig_p, str(path), dpi=300 if ext == 'png' else 300,
-                          profile='paper')
+            export_figure(fig_p, str(path), dpi=300, profile='paper')
             print(f'paper single .{ext}:', path, path.stat().st_size, 'bytes')
 
     # 3) 多子图 paper（2×2 sharex）
+    _ensure_paper_font()
     fig_s = _make_subplots_fig()
-    for ext in ('png', 'pdf', 'svg'):
-        path = out_dir / f'paper_subplots_2x2.{ext}'
-        export_figure(fig_s, str(path), dpi=300, profile='paper')
-        print(f'paper subplots .{ext}:', path, path.stat().st_size, 'bytes')
+    with paper_style():
+        for ext in ('png', 'pdf', 'svg'):
+            path = out_dir / f'paper_subplots_2x2.{ext}'
+            export_figure(fig_s, str(path), dpi=300, profile='paper')
+            print(f'paper subplots .{ext}:', path, path.stat().st_size, 'bytes')
 
-    # 4) 对照：UI style 导出（应无内向刻度等 paper chrome）
+    # 4) 对照：UI style 导出
+    _ensure_ui_cjk_font()
     fig_u2 = _make_fig()
-    for ext in ('png', 'pdf', 'svg'):
-        path = out_dir / f'ui_single.{ext}'
-        export_figure(fig_u2, str(path), dpi=300, profile='ui')
-        print(f'ui single .{ext}:', path)
+    with ui_style():
+        for ext in ('png', 'pdf', 'svg'):
+            path = out_dir / f'ui_single.{ext}'
+            export_figure(fig_u2, str(path), dpi=300, profile='ui')
+            print(f'ui single .{ext}:', path)
 
+    print('paper fonts:', PAPER_FONT_STACK)
     print('DONE ->', out_dir)
     return 0
 

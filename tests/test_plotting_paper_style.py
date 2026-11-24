@@ -11,7 +11,9 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
 from radar_tool.app_config import (
+    CJK_FONT_STACK,
     MATPLOTLIB_RC_PARAMS,
+    PAPER_FONT_STACK,
     PAPER_RC_PARAMS,
     UI_RC_PARAMS,
     get_style_params,
@@ -33,12 +35,25 @@ def test_dual_profile_keys_disjoint_intent():
     assert 'svg.fonttype' in PAPER_RC_PARAMS
     assert PAPER_RC_PARAMS['svg.fonttype'] == 'none'
     assert PAPER_RC_PARAMS['pdf.fonttype'] == 42
-    assert get_style_params('paper')['lines.linewidth'] != UI_RC_PARAMS['lines.linewidth'] or True
     # paper 更强调矢量可编辑与内向刻度
     assert PAPER_RC_PARAMS['xtick.direction'] == 'in'
     assert PAPER_RC_PARAMS['savefig.bbox'] == 'tight'
-    # 字体链与 UI 同源（中文不方框）
-    assert PAPER_RC_PARAMS['font.family'] == UI_RC_PARAMS['font.family']
+    # 论文字体 ≠ UI 无衬线链：family=具体衬线链（Times→宋体）+ STIX 数学
+    family = PAPER_RC_PARAMS['font.family']
+    assert isinstance(family, list) and family, 'paper font.family 必须是字体列表'
+    assert 'Times New Roman' in family or 'Times' in family
+    assert any(n in family for n in ('SimSun', 'NSimSun', 'STSong', 'FangSong'))
+    # Times 必须在宋体之前（西文命中 Times，汉字落到 SimSun）
+    if 'Times New Roman' in family and 'SimSun' in family:
+        assert family.index('Times New Roman') < family.index('SimSun')
+    assert PAPER_RC_PARAMS['mathtext.fontset'] == 'stix'
+    # 期刊最终字号约 8–10 pt
+    for key in ('font.size', 'axes.labelsize', 'xtick.labelsize',
+                'ytick.labelsize', 'legend.fontsize', 'axes.titlesize'):
+        assert 8.0 <= float(PAPER_RC_PARAMS[key]) <= 10.0, key
+    # UI 预览字体保持不动（仍为 CJK 无衬线链）
+    assert UI_RC_PARAMS['font.family'] == CJK_FONT_STACK
+    assert PAPER_FONT_STACK == list(PAPER_RC_PARAMS['font.serif'])
 
 
 def test_paper_style_context_restores_rc():

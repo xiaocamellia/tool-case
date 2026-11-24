@@ -106,9 +106,71 @@ _CJK_FONT_STACK = resolve_cjk_font_stack()
 CJK_FONT_STACK = _CJK_FONT_STACK
 
 # ---------------------------------------------------------------------------
+# 论文字体链（西文衬线 + 中文宋体），运行时按本机已安装字体裁剪。
+# 目标：Latin → Times New Roman；CJK → SimSun。
+# 注意：必须写成 font.family=具体字体列表（逐字 fallback），
+# 不能写 family='serif' + font.serif=[...]——那样 findfont 只取链首，
+# 中文会落成 Times 的缺字方框。
+# ---------------------------------------------------------------------------
+_PAPER_SERIF_CANDIDATES = [
+    # 西文（期刊常规 Times 系）——链首
+    'Times New Roman',
+    'Times',
+    # 中文衬线（宋体系）——紧跟西文，汉字在此命中
+    'SimSun',
+    'NSimSun',
+    'STSong',
+    'FangSong',
+    'Source Han Serif SC',
+    'Noto Serif CJK SC',
+    # 西文备选（本机无 Times 时）
+    'Nimbus Roman',
+    'Liberation Serif',
+    'DejaVu Serif',
+    # 中文兜底：保证不方框（无衬线仅作最后手段）
+    'Microsoft YaHei',
+    'SimHei',
+    'DejaVu Sans',
+]
+
+
+def resolve_paper_font_stack():
+    """按本机已安装字体裁剪论文字体链（Times → SimSun → …）。"""
+    installed = _installed_font_families()
+    if not installed:
+        return ['DejaVu Serif', 'DejaVu Sans']
+    stack = [name for name in _PAPER_SERIF_CANDIDATES if name in installed]
+    if not any(name in stack for name in ('Times New Roman', 'Times')):
+        for name in ('DejaVu Serif', 'Liberation Serif'):
+            if name in installed and name not in stack:
+                stack.insert(0, name)
+                break
+    if not any(name in stack for name in ('SimSun', 'NSimSun', 'STSong', 'FangSong')):
+        extras = sorted(
+            name for name in installed
+            if any(hint in name.lower() for hint in (
+                'simsun', 'song', 'fangsong', 'serif cjk', 'source han serif',
+                'noto serif cjk',
+            ))
+        )
+        # 插到西文之后、无衬线兜底之前
+        insert_at = 0
+        for i, name in enumerate(stack):
+            if name in ('Times New Roman', 'Times', 'Nimbus Roman',
+                        'Liberation Serif', 'DejaVu Serif'):
+                insert_at = i + 1
+        stack[insert_at:insert_at] = extras
+    return stack or ['DejaVu Serif']
+
+
+_PAPER_FONT_STACK = resolve_paper_font_stack()
+# 公开只读别名，便于测试查询论文字体链实际生效值。
+PAPER_FONT_STACK = _PAPER_FONT_STACK
+
+# ---------------------------------------------------------------------------
 # 双样式 profile（方案 A · 步骤 ①）
 # - UI_RC_PARAMS / MATPLOTLIB_RC_PARAMS：屏幕预览（SaaS UI 观感，全局 rcParams）
-# - PAPER_RC_PARAMS：论文/报告导出（icarus paperfig + 本项目 CJK 字体链）
+# - PAPER_RC_PARAMS：论文/报告导出（icarus paperfig chrome + Times/宋体）
 # 单一源头：面板禁止再手写 rcParams / 字号 / 线宽字面量。
 # ---------------------------------------------------------------------------
 
@@ -156,25 +218,28 @@ UI_RC_PARAMS = {
 
 MATPLOTLIB_RC_PARAMS = UI_RC_PARAMS
 
-# 论文导出：chrome 参考 icarus `paperfig.mplstyle`（矢量可编辑、内向刻度、
-# 近黑墨色、紧 bbox）；字体链与系列色板沿用本项目 CJK/CHART_PALETTE，
-# 保证中文不方框、与预览色序一致。
+# 论文导出：chrome 参考 icarus `paperfig.mplstyle`；
+# 字体为学术出版常规：西文 Times New Roman、中文宋体（SimSun），
+# 数学用 STIX（与 Times 同族），字号按期刊最终尺寸 8–10 pt。
 PAPER_RC_PARAMS = {
-    # 字体（CJK 链与 UI 一致，运行时已裁剪）
-    'font.family': _CJK_FONT_STACK,
-    'font.sans-serif': _CJK_FONT_STACK,
-    'font.serif': _CJK_FONT_STACK,
+    # font.family 必须是**具体字体列表**（逐字 fallback：Latin→Times，CJK→SimSun）。
+    # 写成 'serif' 时 findfont 只取 font.serif 链首，中文会变方框。
+    'font.family': list(_PAPER_FONT_STACK),
+    'font.serif': list(_PAPER_FONT_STACK),
+    'font.sans-serif': list(_PAPER_FONT_STACK),
+    # 出图物理字号（rc pt = 成品 pt）：标题/正文 10，轴标 9，刻度/图例 8
     'font.size': 10,
-    'axes.titlesize': 11,
-    'axes.titleweight': 'bold',
+    'axes.titlesize': 10,
+    'axes.titleweight': 'normal',
     'axes.titlepad': 6,
-    'axes.labelsize': 10,
+    'axes.labelsize': 9,
     'axes.labelpad': 3,
-    'xtick.labelsize': 9,
-    'ytick.labelsize': 9,
-    'legend.fontsize': 9,
+    'xtick.labelsize': 8,
+    'ytick.labelsize': 8,
+    'legend.fontsize': 8,
     'axes.unicode_minus': False,
-    'mathtext.fontset': 'cm',
+    # 与 Times 匹配的衬线数学字体（避免 cm 与正文异体）
+    'mathtext.fontset': 'stix',
     # 系列色与 UI 同源（color_idx 显式上色时以绘图项为准）
     'axes.prop_cycle': cycler(color=CHART_PALETTE),
     'lines.linewidth': 1.6,
