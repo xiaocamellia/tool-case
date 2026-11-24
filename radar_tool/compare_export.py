@@ -55,7 +55,6 @@ class CompareExportMixin:
         radar_existing_hz = float(summary['radar_existing_hz'])
         radar_target_hz = float(summary['radar_target_hz'])
         gps_target_hz = float(summary['gps_target_hz'])
-        interval_ms = 1000.0 / radar_target_hz
         interpolation_sample_s = np.asarray(
             fine['gps_interpolated_sample'], dtype=float
         )

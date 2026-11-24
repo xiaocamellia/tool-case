@@ -615,6 +615,17 @@ class TruthReviewPanelTests(unittest.TestCase):
                 gps_interpolated_table['GPS插值UTC时间(gps_interpolated_utc_time)'],
                 utc_time,
             )
+            # 05 grid is the GPS target-rate grid: index 0..m-1, step = 1000/gps_target_hz ms.
+            gps_index = gps_interpolated_table[
+                'GPS插值样点索引(gps_interpolated_sample_index)'
+            ].to_numpy()
+            np.testing.assert_array_equal(gps_index, np.arange(len(gps_index)))
+            time_ms = gps_interpolated_table[
+                'GPS插值相对时间毫秒(gps_interpolated_time_ms)'
+            ].to_numpy()
+            if len(time_ms) > 1:
+                step_ms = float(np.median(np.diff(time_ms)))
+                self.assertAlmostEqual(step_ms, 1000.0 / (1000.0 / 128.0), places=6)
             # Dual-rate configuration is recorded in export metadata.
             rate_cfg = metadata['parameters']['rate_configuration']
             self.assertAlmostEqual(rate_cfg['radar_target_hz'], 1000.0 / 128.0)
@@ -626,6 +637,86 @@ class TruthReviewPanelTests(unittest.TestCase):
                 os.path.join(batch, '03_雷达测量数据.csv'), encoding='utf-8-sig'
             )
             self.assertIn('雷达相对时间秒(radar_relative_time_s)', radar_table.columns)
+            host.close()
+
+    def test_rate_mode_export_writes_nan_utc_columns(self):
+        """GPS 时间来源=帧率: all *_utc_time columns must be NaN in the batch."""
+        with tempfile.TemporaryDirectory() as directory:
+            host = TruthReviewHost()
+            sample = np.arange(20, dtype=float)
+            host.compare_test_filepath = os.path.join(directory, 'RADAR_R.txt')
+            host.compare_truth_filepath = os.path.join(directory, 'GPS_R.txt')
+            host.compare_test_df = pd.DataFrame({
+                '目标距离': 100.0 + sample,
+                '目标速度': sample * 0.5,
+            })
+            host.compare_truth_df = pd.DataFrame({
+                # Column exists but must be ignored in rate mode.
+                '时间': 1_700_000_000.0 + sample * 0.256,
+                '距离': 100.0 + sample,
+                '速度': sample * 0.5,
+            })
+            host._refresh_compare_column_combos()
+            host.compare_mapping_widgets['speed']['enabled'].setChecked(False)
+            host.combo_cmp_method.setCurrentIndex(
+                host.combo_cmp_method.findData('single_point')
+            )
+            host.combo_cmp_gps_time_source.setCurrentIndex(
+                host.combo_cmp_gps_time_source.findData('rate')
+            )
+            host.spin_cmp_gps_existing.setValue(256.0)  # ms → 0.256 s cadence
+            host.spin_cmp_radar_existing.setValue(128.0)
+            host.spin_cmp_radar_target.setValue(128.0)
+            host.spin_cmp_gps_target.setValue(128.0)
+            self._run_two_stages(host)
+            self.assertEqual(
+                host.compare_last_metrics['gps_time_source'], 'rate'
+            )
+
+            export_root = os.path.join(directory, '完整结果')
+            os.makedirs(export_root)
+            with patch(
+                'radar_tool.compare_analysis.QFileDialog.getExistingDirectory',
+                return_value=export_root,
+            ):
+                host.export_compare_result()
+
+            batches = [
+                os.path.join(export_root, name)
+                for name in os.listdir(export_root)
+                if os.path.isdir(os.path.join(export_root, name))
+            ]
+            self.assertEqual(len(batches), 1)
+            batch = batches[0]
+            final_table = pd.read_csv(
+                os.path.join(batch, '01_真值复核结果.csv'), encoding='utf-8-sig'
+            )
+            self.assertTrue(
+                final_table['GPS精对齐UTC时间(gps_fine_aligned_utc_time)'].isna().all()
+            )
+            self.assertTrue(
+                final_table['GPS粗对齐UTC时间(gps_coarse_aligned_utc_time)'].isna().all()
+            )
+            gps_raw_table = pd.read_csv(
+                os.path.join(batch, '04_GPS原始真值数据.csv'), encoding='utf-8-sig'
+            )
+            self.assertTrue(
+                gps_raw_table['GPS原始UTC时间(gps_utc_time_raw)'].isna().all()
+            )
+            gps_interp_table = pd.read_csv(
+                os.path.join(batch, '05_GPS时间插值数据.csv'), encoding='utf-8-sig'
+            )
+            self.assertTrue(
+                gps_interp_table['GPS插值UTC时间(gps_interpolated_utc_time)'].isna().all()
+            )
+            with open(
+                os.path.join(batch, '00_导出元数据.json'), encoding='utf-8'
+            ) as handle:
+                metadata = json.load(handle)
+            self.assertEqual(
+                metadata['parameters']['rate_configuration']['gps_time_source'],
+                'rate',
+            )
             host.close()
 
     def test_rate_unit_toggle_converts_between_ms_and_hz(self):
