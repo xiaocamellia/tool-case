@@ -101,12 +101,12 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin, QWidget
         style_primary_button(self.btn_run)
         ctrl_layout.addWidget(self.btn_run)
         
-        self.btn_mc = QPushButton('🎲 蒙特卡洛评估')
+        self.btn_mc = QPushButton('蒙特卡洛评估')
         self.btn_mc.clicked.connect(self.run_monte_carlo)
         style_primary_button(self.btn_mc)
         ctrl_layout.addWidget(self.btn_mc)
         
-        self.btn_clear = QPushButton('🗑️ 清除结果')
+        self.btn_clear = QPushButton('清除结果')
         self.btn_clear.clicked.connect(self.clear_results)
         style_warning_button(self.btn_clear)
         ctrl_layout.addWidget(self.btn_clear)
@@ -120,7 +120,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin, QWidget
         # ---- 左侧配置面板 ----
         left_widget = QWidget()
         left_layout = QVBoxLayout(left_widget)
-        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setContentsMargins(8, 8, 8, 8)
         
         self._create_array_config(left_layout)
         self._create_signal_config(left_layout)
@@ -131,7 +131,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin, QWidget
         # ---- 右侧结果面板 ----
         right_widget = QWidget()
         right_layout = QVBoxLayout(right_widget)
-        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setContentsMargins(8, 8, 8, 8)
         
         self._create_results_panel(right_layout)
         
@@ -221,7 +221,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin, QWidget
         layout.addWidget(self.lbl_wavelength, 3, 3)
         
         # ---- 第4行: 自定义坐标按钮 ----
-        self.btn_edit_coords = QPushButton('✏️ 编辑坐标')
+        self.btn_edit_coords = QPushButton('编辑坐标')
         self.btn_edit_coords.clicked.connect(self.edit_custom_coords)
         layout.addWidget(self.btn_edit_coords, 4, 0, 1, 2)
         self.btn_edit_coords.hide()
@@ -716,17 +716,17 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin, QWidget
         
         # 按钮
         btn_layout = QHBoxLayout()
-        btn_add = QPushButton('➕ 添加行')
+        btn_add = QPushButton('添加行')
         btn_add.clicked.connect(lambda: self._coords_table_add_row())
         btn_layout.addWidget(btn_add)
         
-        btn_remove = QPushButton('➖ 删除选中')
+        btn_remove = QPushButton('删除选中')
         btn_remove.clicked.connect(lambda: self._coords_table_remove_row())
         btn_layout.addWidget(btn_remove)
         
         btn_layout.addStretch()
         
-        btn_import = QPushButton('📂 从CSV导入')
+        btn_import = QPushButton('从CSV导入')
         btn_import.clicked.connect(self._coords_import_csv)
         btn_layout.addWidget(btn_import)
         
@@ -1003,7 +1003,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin, QWidget
                 'phi_true': phi_true,
                 'algorithm': result['algo_name'],
             }
-            self._show_status(f'✅ 2D DOA完成: θ={theta_est:.2f}°, φ={phi_est:.2f}°')
+            self._show_status(f'2D DOA完成: θ={theta_est:.2f}°, φ={phi_est:.2f}°')
         else:
             theta_est = result['theta_est']
             theta_ests = result.get('theta_ests') or [theta_est]
@@ -1030,7 +1030,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin, QWidget
                 'theta_true': theta_true,
                 'algorithm': result['algo_name'],
             }
-            self._show_status(f'✅ DOA估计完成: {theta_est:.2f}°')
+            self._show_status(f'DOA估计完成: {theta_est:.2f}°')
 
         logger.info(f"仿真完成: 算法={result['algo_name']}")
 
@@ -1193,7 +1193,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin, QWidget
                 f"说明: 高SNR或快拍数较大时，RMSE可能稳定为0"
             )
             self.txt_stats.setText(stats_text)
-            self._show_status(f"✅ 2D蒙特卡洛完成: RMSE_θ={result['rmse_t']:.4f}°, RMSE_φ={result['rmse_p']:.4f}°")
+            self._show_status(f"2D蒙特卡洛完成: RMSE_θ={result['rmse_t']:.4f}°, RMSE_φ={result['rmse_p']:.4f}°")
         else:
             errors = result['errors']
             self.mc_errors = errors
@@ -1215,7 +1215,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin, QWidget
                 f"说明: 高SNR或快拍数较大时，RMSE可能稳定为0"
             )
             self.txt_stats.setText(stats_text)
-            self._show_status(f"✅ 蒙特卡洛评估完成: RMSE={result['rmse']:.4f}°")
+            self._show_status(f"蒙特卡洛评估完成: RMSE={result['rmse']:.4f}°")
 
         logger.info(f"蒙特卡洛完成: 算法={result['algo_name']}, 次数={N_trials}, 步长={mc_step}°")
 
@@ -1238,7 +1238,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin, QWidget
 
     def _cleanup_monte_carlo_worker(self):
         self.btn_mc.setEnabled(True)
-        self.btn_mc.setText('🎲 蒙特卡洛评估')
+        self.btn_mc.setText('蒙特卡洛评估')
         self._mc_thread = None
         self._mc_worker = None
         self._mc_context = None

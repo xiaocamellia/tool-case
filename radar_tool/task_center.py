@@ -30,7 +30,7 @@ class TaskCenterDialog(QDialog):
         super().__init__(parent)
         self._registry = registry
         self.setWindowTitle('任务中心')
-        self.setMinimumSize(640, 360)
+        self.setMinimumSize(560, 360)  # SaaS：弹窗宽 ≤560
         self.setModal(False)
         self._init_ui()
         self._refresh_timer = QTimer(self)

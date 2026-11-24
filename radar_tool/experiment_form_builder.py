@@ -280,7 +280,7 @@ class SectionsFormBuilder:
         frame.setFrameShape(QFrame.StyledPanel)
         fl = QVBoxLayout(frame)
         fl.setContentsMargins(6, 4, 6, 4)
-        fl.setSpacing(4)
+        fl.setSpacing(6)
 
         desc = QTextEdit()
         desc.setPlaceholderText('操作描述和现象…')

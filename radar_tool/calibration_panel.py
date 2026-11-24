@@ -179,7 +179,7 @@ class CalibrationPanel(QWidget):
 
     def _init_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(6, 6, 6, 6)
+        root.setContentsMargins(16, 12, 16, 12)
 
         toolbar = QHBoxLayout()
         title = QLabel('测向校正自动化')

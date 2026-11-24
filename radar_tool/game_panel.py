@@ -67,7 +67,7 @@ class GamePanel(QWidget):
 
         # ===== 顶部标题 =====
         title_layout = QHBoxLayout()
-        lbl_title = QLabel('🎮 摸鱼游戏栏')
+        lbl_title = QLabel('摸鱼游戏栏')
         lbl_title.setStyleSheet('font-size: 18px; font-weight: bold; color: #1e293b;')
         title_layout.addWidget(lbl_title)
         lbl_subtitle = QLabel('"科研狗的精神避难所"')
@@ -85,15 +85,15 @@ class GamePanel(QWidget):
             QTabBar::tab:!selected { background: #f1f5f9; color: #475569; }
         ''')
 
-        self.game_tabs.addTab(Game2048(), '🧩 频谱2048')
-        self.game_tabs.addTab(ArraySnake(), '🐍 阵列贪吃蛇')
-        self.game_tabs.addTab(SignalHunter(), '📡 信号源猎手')
-        self.game_tabs.addTab(MineSweeper(), '💣 干扰源扫雷')
+        self.game_tabs.addTab(Game2048(), '频谱2048')
+        self.game_tabs.addTab(ArraySnake(), '阵列贪吃蛇')
+        self.game_tabs.addTab(SignalHunter(), '信号源猎手')
+        self.game_tabs.addTab(MineSweeper(), '干扰源扫雷')
 
         layout.addWidget(self.game_tabs, 1)
 
         # ===== 底部提示 =====
-        lbl_hint = QLabel('💡 摸鱼提示：游戏进度自动保存，切换页签/关闭程序不丢失')
+        lbl_hint = QLabel('摸鱼提示：游戏进度自动保存，切换页签/关闭程序不丢失')
         lbl_hint.setStyleSheet('font-size: 9px; color: #94a3b8; padding: 2px;')
         layout.addWidget(lbl_hint)
 
@@ -133,13 +133,13 @@ class Game2048(QWidget):
         self.lbl_status = QLabel('← → ↑ ↓ 方向键移动')
         self.lbl_status.setStyleSheet('font-size: 10px; color: #94a3b8;')
         top.addWidget(self.lbl_status)
-        self.btn_reset = QPushButton('🔄 新游戏')
+        self.btn_reset = QPushButton('新游戏')
         self.btn_reset.clicked.connect(self.reset_game)
         top.addWidget(self.btn_reset)
         layout.addLayout(top)
 
         # 频谱显示条
-        self.lbl_spectrum = QLabel('📊 频谱: ▁▂▃▅▇▆▃▂')
+        self.lbl_spectrum = QLabel('频谱: ▁▂▃▅▇▆▃▂')
         self.lbl_spectrum.setStyleSheet('font-size: 11px; color: #64748b; font-family: monospace;')
         layout.addWidget(self.lbl_spectrum)
 
@@ -204,7 +204,7 @@ class Game2048(QWidget):
                     if idx >= 0:
                         levels[idx] = max(levels[idx], min(v/2048, 1.0))
         bars = ''.join(['▁▃▅▇█'[min(int(lv*5),4)] for lv in levels])
-        self.lbl_spectrum.setText(f'📊 频谱: {bars}')
+        self.lbl_spectrum.setText(f'频谱: {bars}')
 
     def keyPressEvent(self, event):
         if self.game_over:
@@ -224,7 +224,7 @@ class Game2048(QWidget):
             self._update_ui()
             if self._check_game_over():
                 self.game_over = True
-                self.lbl_status.setText('💀 游戏结束!')
+                self.lbl_status.setText('游戏结束!')
                 QMessageBox.information(self, '频谱2048', f'游戏结束！\n最终分数: {self.score}')
                 self.reset_game()
 
@@ -333,7 +333,7 @@ class ArraySnake(QWidget):
         self.canvas.paintEvent = self._paint
         layout.addWidget(self.canvas, 1)
 
-        self.lbl_hint = QLabel('方向键/WASD 控制 | 空格暂停 | 吃到 📡 增加阵元')
+        self.lbl_hint = QLabel('方向键/WASD 控制 | 空格暂停 | 吃到信号源增加阵元')
         self.lbl_hint.setStyleSheet('font-size: 10px; color: #94a3b8;')
         layout.addWidget(self.lbl_hint)
 
@@ -347,7 +347,7 @@ class ArraySnake(QWidget):
         self._spawn_food()
         self.timer.start(self.speed)
         self.btn_start.setText('⏸ 暂停')
-        self.lbl_hint.setText('方向键/WASD 控制 | 空格暂停 | 吃到 📡 增加阵元')
+        self.lbl_hint.setText('方向键/WASD 控制 | 空格暂停 | 吃到信号源增加阵元')
         self._update_params()
         self.setFocus()
 
@@ -409,7 +409,7 @@ class ArraySnake(QWidget):
         self.active = False
         self.timer.stop()
         self.btn_start.setText('▶ 开始')
-        self.lbl_hint.setText(f'💀 撞到自己了! 得分: {self.score}')
+        self.lbl_hint.setText(f'撞到自己了! 得分: {self.score}')
         self.canvas.update()
         QMessageBox.information(self, '阵列贪吃蛇', f'游戏结束！阵元数: {len(self.snake)}\n得分: {self.score}')
         self.start_game()
@@ -545,7 +545,7 @@ class SignalHunter(QWidget):
         self.lbl_score_val.setStyleSheet('font-size: 12px; color: #64748b;')
         top.addWidget(self.lbl_score_val)
         top.addStretch()
-        self.lbl_targets = QLabel(f'🎯 0/{self.total_targets}')
+        self.lbl_targets = QLabel(f'0/{self.total_targets}')
         self.lbl_targets.setStyleSheet('font-size: 12px; font-weight: bold; color: #1d4ed8;')
         top.addWidget(self.lbl_targets)
         self.btn_start = QPushButton('▶ 开始')
@@ -573,7 +573,7 @@ class SignalHunter(QWidget):
         self.canvas.setMouseTracking(True)
         layout.addWidget(self.canvas, 1)
 
-        self.lbl_hint = QLabel('🎯 移动鼠标旋转阵列 | 找到信号源即可锁定')
+        self.lbl_hint = QLabel('移动鼠标旋转阵列 | 找到信号源即可锁定')
         self.lbl_hint.setStyleSheet('font-size: 10px; color: #94a3b8;')
         layout.addWidget(self.lbl_hint)
 
@@ -584,7 +584,7 @@ class SignalHunter(QWidget):
         self.active = True
         self.timer.start(1000)
         self.btn_start.setText('运行中...')
-        self.lbl_hint.setText('🎯 移动鼠标旋转阵列，找到所有信号源！')
+        self.lbl_hint.setText('移动鼠标旋转阵列，找到所有信号源！')
         self.setFocus()
 
     def _tick(self):
@@ -632,7 +632,7 @@ class SignalHunter(QWidget):
                 best_s['found'] = True
                 self.target_count += 1
                 self.score += max(10, int(self.time_left))
-                self.lbl_hint.setText(f'✅ 找到信号源! +{max(10, int(self.time_left))}分')
+                self.lbl_hint.setText(f'找到信号源! +{max(10, int(self.time_left))}分')
 
         self._update_ui()
 
@@ -650,7 +650,7 @@ class SignalHunter(QWidget):
                 self._update_ui()
                 self.lbl_hint.setText('按「开始」继续挑战！')
             else:
-                QMessageBox.information(self, '🎉 恭喜!', f'全部通关！最终得分: {self.score}')
+                QMessageBox.information(self, '恭喜!', f'全部通关！最终得分: {self.score}')
                 self.level = 1
                 self.score = 0
                 self._init_level(1)
@@ -661,7 +661,7 @@ class SignalHunter(QWidget):
         self.lbl_level.setText(f'第 {self.level} 关')
         self.lbl_time.setText(f'⏱ {self.time_left}s')
         self.lbl_score_val.setText(f'得分: {self.score}')
-        self.lbl_targets.setText(f'🎯 {self.target_count}/{self.total_targets}')
+        self.lbl_targets.setText(f'{self.target_count}/{self.total_targets}')
         self.lbl_angle.setText(f'指向: {int(self.angle)}°')
         bar_len = int(self.strength * 10)
         bar = '█' * bar_len + '░' * (10 - bar_len)
@@ -718,7 +718,7 @@ class SignalHunter(QWidget):
                 sy = cy - r*s['dist']*math.cos(sr)
                 painter.setPen(QPen(QColor('#22c55e'), 2))
                 painter.setFont(QFont('sans', 14))
-                painter.drawText(QPointF(sx-8, sy+5), '✅')
+                painter.drawText(QPointF(sx-8, sy+5), '')
 
         # 信号强度波纹
         if self.strength > 0.1:
@@ -771,7 +771,7 @@ class MineSweeper(QWidget):
         layout.setContentsMargins(8, 8, 8, 8)
 
         top = QHBoxLayout()
-        top.addWidget(QLabel('💣 剩余标记:'))
+        top.addWidget(QLabel('剩余标记:'))
         self.lbl_mines = QLabel(str(self.total_mines))
         self.lbl_mines.setStyleSheet('font-size: 18px; font-weight: bold; color: #ef4444;')
         top.addWidget(self.lbl_mines)
@@ -794,7 +794,7 @@ class MineSweeper(QWidget):
             self.difficulty_group.addButton(btn, i)
             top.addWidget(btn)
 
-        self.btn_reset_mine = QPushButton('🔄 新游戏')
+        self.btn_reset_mine = QPushButton('新游戏')
         self.btn_reset_mine.clicked.connect(lambda: self._new_game())
         top.addWidget(self.btn_reset_mine)
         layout.addLayout(top)
@@ -807,7 +807,7 @@ class MineSweeper(QWidget):
 
         layout.addStretch()
 
-        self.lbl_hint_mine = QLabel('左键揭开 | 右键标记 🚩 | 找到所有信号源获胜')
+        self.lbl_hint_mine = QLabel('左键揭开 | 右键标记 | 找到所有信号源获胜')
         self.lbl_hint_mine.setStyleSheet('font-size: 10px; color: #94a3b8;')
         layout.addWidget(self.lbl_hint_mine)
 
@@ -874,7 +874,7 @@ class MineSweeper(QWidget):
         self.timer.stop()
         self.lbl_mines.setText(str(self.total_mines))
         self.lbl_time_game.setText('⏱ 0s')
-        self.lbl_hint_mine.setText('左键揭开 | 右键标记 🚩')
+        self.lbl_hint_mine.setText('左键揭开 | 右键标记 ')
         self._update_all_buttons()
 
     def _btn_style(self, val, revealed):
@@ -930,8 +930,8 @@ class MineSweeper(QWidget):
             self._reveal_all()
             self.game_over = True
             self.timer.stop()
-            self.lbl_hint_mine.setText('💥 踩到干扰源！游戏结束')
-            QMessageBox.information(self, '游戏结束', '💥 你踩到干扰源了！')
+            self.lbl_hint_mine.setText('踩到干扰源！游戏结束')
+            QMessageBox.information(self, '游戏结束', '你踩到干扰源了！')
             return
 
         self._reveal_cell(r, c)
@@ -983,8 +983,8 @@ class MineSweeper(QWidget):
         if unrevealed == 0:
             self.game_won = True
             self.timer.stop()
-            self.lbl_hint_mine.setText('🎉 找到所有信号源！')
-            QMessageBox.information(self, '胜利!', f'🎉 你找到了所有信号源！\n用时: {self.time_elapsed}s')
+            self.lbl_hint_mine.setText('找到所有信号源！')
+            QMessageBox.information(self, '胜利!', f'你找到了所有信号源！\n用时: {self.time_elapsed}s')
             self._new_game()
 
     def _tick(self):
@@ -1001,14 +1001,14 @@ class MineSweeper(QWidget):
             btn.setStyleSheet(self._btn_style(0, False))
         elif s == 1:
             v = self.board[r][c]
-            txt = '💣' if v == -1 else str(v) if v > 0 else ''
+            txt = '*' if v == -1 else str(v) if v > 0 else ''
             btn.setText(txt)
             btn.setStyleSheet(self._btn_style(v, True))
         elif s == 2:
-            btn.setText('🚩')
+            btn.setText('')
             btn.setStyleSheet('background-color: #fef3c7; border: 1px solid #f59e0b; border-radius: 3px; font-size: 12px;')
         elif s == 3:
-            btn.setText('❓')
+            btn.setText('?')
             btn.setStyleSheet('background-color: #f1f5f9; border: 1px solid #94a3b8; border-radius: 3px; font-size: 10px;')
 
     def _update_all_buttons(self):

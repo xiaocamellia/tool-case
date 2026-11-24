@@ -71,8 +71,8 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
     def _create_compare_analysis_page(self):
         page = QWidget()
         root = QVBoxLayout(page)
-        root.setContentsMargins(10, 4, 10, 4)
-        root.setSpacing(4)
+        root.setContentsMargins(16, 12, 16, 12)
+        root.setSpacing(8)
 
         splitter = QSplitter(Qt.Horizontal)
         self.compare_splitter = splitter
@@ -83,7 +83,7 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         left = QWidget()
         left_layout = QVBoxLayout(left)
         left_layout.setContentsMargins(0, 0, 0, 0)
-        left_layout.setSpacing(2)
+        left_layout.setSpacing(6)
         left_layout.addWidget(self._create_compare_data_group())
         left_layout.addWidget(self._create_compare_mapping_group())
         left_layout.addWidget(self._create_compare_preprocessing_group())
@@ -134,8 +134,8 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
     def _create_compare_data_group(self):
         group = QGroupBox('数据导入')
         layout = QGridLayout(group)
-        layout.setContentsMargins(8, 4, 8, 4)
-        layout.setVerticalSpacing(2)
+        layout.setContentsMargins(12, 6, 12, 6)
+        layout.setVerticalSpacing(6)
 
         self.btn_cmp_load_test = QPushButton('加载雷达数据')
         self.btn_cmp_load_test.clicked.connect(self.load_compare_test_data)
@@ -177,8 +177,8 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
     def _create_compare_alignment_group(self):
         group = QGroupBox('时间插值、两步对齐与数据统计')
         layout = QGridLayout(group)
-        layout.setContentsMargins(8, 4, 8, 4)
-        layout.setVerticalSpacing(2)
+        layout.setContentsMargins(12, 6, 12, 6)
+        layout.setVerticalSpacing(6)
 
         group.setToolTip(
             '雷达/GPS 各自从现有帧率插值到各自目标帧率，'
@@ -328,7 +328,7 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         actions = QWidget()
         actions_layout = QGridLayout(actions)
         actions_layout.setContentsMargins(0, 0, 0, 0)
-        actions_layout.setVerticalSpacing(2)
+        actions_layout.setVerticalSpacing(6)
         self.btn_cmp_outlier_dimensions = QPushButton('设置备选维度')
         self.btn_cmp_outlier_dimensions.clicked.connect(
             self.configure_compare_outlier_dimensions
@@ -404,8 +404,8 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
     def _create_compare_preprocessing_group(self):
         group = QGroupBox('雷达对齐前处理：过滤与截取')
         layout = QGridLayout(group)
-        layout.setContentsMargins(8, 4, 8, 4)
-        layout.setVerticalSpacing(2)
+        layout.setContentsMargins(12, 6, 12, 6)
+        layout.setVerticalSpacing(6)
 
         layout.addWidget(QLabel('原始起始样点'), 0, 0)
         self.spin_cmp_range_start = QSpinBox()
@@ -451,8 +451,8 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         group = QGroupBox('复核项目与字段映射')
         self.group_cmp_mapping = group
         layout = QGridLayout(group)
-        layout.setContentsMargins(8, 4, 8, 4)
-        layout.setVerticalSpacing(2)
+        layout.setContentsMargins(12, 6, 12, 6)
+        layout.setVerticalSpacing(6)
         for column, text in enumerate(('复核项目', '雷达字段', 'GPS 字段', '雷达修正', 'GPS 修正')):
             header = QLabel(text)
             set_text_tone(header, 'muted')

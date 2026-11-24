@@ -147,7 +147,7 @@ class Dat2TxtPanel(QWidget):
     # ------------------------------------------------------------------ UI
     def _init_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(8, 8, 8, 8)
+        root.setContentsMargins(16, 12, 16, 12)
         root.setSpacing(8)
 
         heading = QHBoxLayout()

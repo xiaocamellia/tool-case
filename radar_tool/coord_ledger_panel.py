@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (
     QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -650,7 +651,7 @@ class CoordinateLedgerPanel(QWidget):
             banner.setObjectName('warningBanner')
             layout = QHBoxLayout(banner)
             layout.setContentsMargins(8, 4, 8, 4)
-            msg = QLabel('⚠️ 当前为示例账本（只读），修改不会保存。')
+            msg = QLabel('当前为示例账本（只读），修改不会保存。')
             set_text_tone(msg, 'warning')
             layout.addWidget(msg, 1)
             btn_clear = QPushButton('清空并开始')

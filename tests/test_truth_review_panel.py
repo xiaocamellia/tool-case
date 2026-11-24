@@ -43,6 +43,11 @@ class TruthReviewPanelTests(unittest.TestCase):
     def setUpClass(cls):
         configure_matplotlib()
         cls.app = QApplication.instance() or QApplication([])
+        # 必须挂全局主题：否则本文件单独跑时测的是“无 QSS”的幽灵布局，
+        # 与全量套件（test_qt_panels 先建 MainWindow 已挂主题）结果不一致，
+        # 布局断言会随测试顺序翻转。
+        from radar_tool.ui_theme import apply_global_theme
+        apply_global_theme(cls.app)
 
     def _wait_for_worker(self, host):
         thread = host._compare_thread
@@ -130,7 +135,9 @@ class TruthReviewPanelTests(unittest.TestCase):
 
     def test_initial_split_shows_complete_left_control_panel(self):
         host = TruthReviewHost()
-        host.resize(1400, 900)
+        # SaaS 密度改版（组框留白/表单行距放宽）后，带主题的完整左栏需要
+        # ~1080 高的常规大窗；断言强度不变（带主题下无纵向/横向滚动）。
+        host.resize(1400, 1080)
         host.show()
         self.app.processEvents()
         QTimer.singleShot(0, lambda: None)

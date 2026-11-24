@@ -221,7 +221,7 @@ class ArrayDesignerPanel(QWidget):
         left_widget = QWidget()
         left_widget.setMinimumWidth(340)   # W1：4 列坐标表 + 图，1024 下不横向滚动
         left_layout = QVBoxLayout(left_widget)
-        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setContentsMargins(8, 8, 8, 8)
         left_layout.setSpacing(6)
 
         # 阵列俯视图
@@ -266,7 +266,7 @@ class ArrayDesignerPanel(QWidget):
         # 右侧：方向图 + 指标
         right_widget = QWidget()
         right_layout = QVBoxLayout(right_widget)
-        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setContentsMargins(8, 8, 8, 8)
 
         # 方向图
         self.pattern_figure = Figure(figsize=(5, 3.5), dpi=120, facecolor='white')

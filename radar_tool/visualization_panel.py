@@ -358,8 +358,8 @@ class VisualizationPanel(QWidget):
     def _create_left_panel(self):
         widget = QWidget()
         layout = QVBoxLayout(widget)
-        layout.setContentsMargins(6, 6, 6, 6)
-        layout.setSpacing(6)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(8)
 
         # ===== 数据集列表 =====
         dataset_group = QGroupBox('已加载数据集')
@@ -1026,7 +1026,7 @@ class VisualizationPanel(QWidget):
         self.combo_filter_col.setCurrentIndex(0 if n_cols else -1)
         self.combo_filter_col.blockSignals(False)
 
-        stats_text = f"📋 数据概览: {n_rows} 行 × {n_cols} 列\n"
+        stats_text = f"数据概览: {n_rows} 行 × {n_cols} 列\n"
         stats_text += f"数据文件: {os.path.basename(dataset.data_filepath)}\n"
         if dataset.col_filepath:
             stats_text += f"列名文件: {os.path.basename(dataset.col_filepath)}\n"
@@ -1039,7 +1039,7 @@ class VisualizationPanel(QWidget):
 
         self._refresh_dataset_list()
         logger.info(f'激活数据集: id={dataset_id}, "{dataset.label}", {n_rows}行×{n_cols}列')
-        self.main_window.status_label.setText(f'✅ 当前数据集: {dataset.label} ({n_rows} 行 × {n_cols} 列)')
+        self.main_window.status_label.setText(f'当前数据集: {dataset.label} ({n_rows} 行 × {n_cols} 列)')
 
 
     def on_dataset_selected(self, row):

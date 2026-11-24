@@ -9,6 +9,7 @@ import os
 from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame,
     QLabel, QTabWidget, QMessageBox, QApplication, QProgressBar,
+    QStackedWidget, QPushButton,
 )
 from PyQt5.QtCore import Qt
 
@@ -48,10 +49,10 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
         ):
             signal.connect(self._on_background_task_event)
         self.setWindowTitle(f'便携化工具箱 V{__version__}')
-        # 显式最小尺寸防止子控件把窗口强制撑大；启动默认最大化以贴合屏幕，
-        # 还原尺寸按屏幕比例预设，保证窗口模式下也足够宽敞
+        # 显式最小尺寸防止子控件把窗口强制撑大（SaaS 改版：960×640 起）；
+        # 启动默认最大化以贴合屏幕，还原尺寸按屏幕比例预设，保证窗口模式下也足够宽敞
         screen = QApplication.primaryScreen().availableGeometry()
-        self.setMinimumSize(1024, 640)
+        self.setMinimumSize(960, 640)
         self.resize(
             max(1152, int(screen.width() * 0.88)),
             max(720, int(screen.height() * 0.86)),
@@ -87,6 +88,38 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
         main_layout = QVBoxLayout(central)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
+
+        # ---- 布局 B：启动进工具首页，点卡片进入页签工作区（保留 QTabWidget）----
+        self._stack = QStackedWidget()
+        main_layout.addWidget(self._stack, 1)
+
+        from .home_panel import HomePanel
+        self.home_panel = HomePanel(self)
+        self.home_panel.tool_opened.connect(self.open_tool)
+        self._stack.addWidget(self.home_panel)          # 页 0：工具首页
+
+        # 页签工作区容器：轻量工具条（返回首页 + 工具名）+ 既有页签
+        self._workspace = QWidget()
+        ws_layout = QVBoxLayout(self._workspace)
+        ws_layout.setContentsMargins(0, 0, 0, 0)
+        ws_layout.setSpacing(0)
+
+        self._workspace_bar = QFrame()
+        self._workspace_bar.setObjectName('workspaceBar')
+        bar_layout = QHBoxLayout(self._workspace_bar)
+        bar_layout.setContentsMargins(24, 8, 24, 8)
+        bar_layout.setSpacing(12)
+        self._btn_back_home = QPushButton('← 首页')
+        self._btn_back_home.setObjectName('backHomeBtn')
+        self._btn_back_home.setCursor(Qt.PointingHandCursor)
+        self._btn_back_home.setToolTip('返回工具首页')
+        self._btn_back_home.clicked.connect(self.go_home)
+        bar_layout.addWidget(self._btn_back_home)
+        self._workspace_title = QLabel('')
+        self._workspace_title.setObjectName('workspaceTitle')
+        bar_layout.addWidget(self._workspace_title)
+        bar_layout.addStretch(1)
+        ws_layout.addWidget(self._workspace_bar)
 
         self.feature_tabs = QTabWidget()
         self.feature_tabs.setDocumentMode(True)
@@ -133,8 +166,15 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
         self._update_tab_mode(force=True)
 
         self.feature_tabs.currentChanged.connect(self._on_tab_changed)
-        main_layout.addWidget(self.feature_tabs, 1)
-        logger.info('UI 初始化完成: 可视化(已加载) + %d个面板(延迟加载)',
+        ws_layout.addWidget(self.feature_tabs, 1)
+
+        # 入栈：首页（默认显示）与工作区
+        self._stack.addWidget(self._workspace)          # 页 1：页签工作区
+        self._stack.setCurrentIndex(0)
+        # 首页只拿到真实存在的页签（摸鱼游戏可能被设置隐藏）
+        self.home_panel.set_available_names(self._tab_names)
+
+        logger.info('UI 初始化完成: 工具首页(默认) + 可视化(已加载) + %d个面板(延迟加载)',
                     max(len(self._tab_names) - 1, 0))
 
         self.status_label = QLabel('就绪')
@@ -281,6 +321,8 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
     def _on_tab_changed(self, index):
         if index < 0 or index >= len(self._tab_names):
             return
+        if hasattr(self, '_workspace_title'):
+            self._workspace_title.setText(self._tab_names[index])
         if self._tab_loaded[index]:
             return
         if self._tab_failed[index]:
@@ -319,6 +361,33 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
         self.feature_tabs.blockSignals(False)
         # 懒加载重建了该 tab，短名与 tooltip 需重新写入
         self._apply_tab_labels()
+
+    def open_tool(self, tab_name):
+        """工具首页（卡片 / 最近使用 / 搜索回车）→ 进入对应页签工作区。
+
+        页签懒加载策略不变：仍由 ``feature_tabs.currentChanged`` 触发。
+        """
+        try:
+            index = self._tab_names.index(tab_name)
+        except ValueError:
+            logger.warning(f'首页请求打开未知工具: {tab_name}')
+            return
+        from .home_panel import record_recent
+        record_recent(tab_name)   # 「最近使用」唯一记录入口
+        if hasattr(self, '_workspace_title'):
+            self._workspace_title.setText(tab_name)
+        self._stack.setCurrentIndex(1)
+        if self.feature_tabs.currentIndex() == index:
+            # 与当前页签相同：面板必然已加载（第 0 页启动即建），无需切换
+            pass
+        else:
+            self.feature_tabs.setCurrentIndex(index)
+        logger.info(f'工具首页打开: {tab_name}')
+
+    def go_home(self):
+        """返回工具首页（工作区状态保留，页签面板不销毁）。"""
+        self._stack.setCurrentIndex(0)
+        self.home_panel.refresh()
 
     def _create_viz_tab(self):
         from .visualization_panel import VisualizationPanel

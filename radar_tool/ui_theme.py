@@ -1,53 +1,64 @@
-"""UI 主题令牌、全局 QSS 模板与按钮变体工具。
+"""UI 主题令牌、全局 QSS 模板与按钮变体工具（SaaS 视觉方向，唯一真源）。
 
-设计依据：``docs/设计文档/UI视觉规范V2.md`` §3（令牌）、§4（组件 QSS）、§6.2（插值）。
+设计依据：本任务「便携化工具箱 UI 改版（SaaS 风 + 工具首页）」规格。
+``docs/设计文档/UI视觉规范V2.md`` 不再作为视觉方向权威，其中仍成立的工程约束
+（4px 栅格、语义色不滥用于普通按钮、数字等宽、容器选择器带 objectName、
+禁 emoji 功能图标）继续沿用。
 
 约定
 ----
-* **颜色 / 字号 / 间距 / 圆角只有一个来源**：``TOKENS``。任何面板都不得写
-  ``#RRGGBB`` 字面值，也不得写 ``setStyleSheet(...)``（``game_panel.py`` 豁免）。
+* **颜色 / 字号 / 间距 / 圆角只有一个来源**：``TOKENS``（浅色）。任何面板都不得
+  写 ``#RRGGBB`` 字面值，也不得写 ``setStyleSheet(...)``（``game_panel.py``
+  的画布/棋盘配色豁免）。
 * 需要"变体"时用属性选择器：``set_variant(btn, 'primary')`` 内部即
   ``setProperty('variant', ...)`` + ``repolish()``，QSS 侧是
   ``QPushButton[variant="primary"]``。
 * 全局样式由 :func:`apply_global_theme` 挂到 ``QApplication`` 上，这样
   ``TaskCenterDialog`` 这类独立顶层窗口也能拿到同一套样式。
+* **主题**：本期仅落地浅色；``DARK_TOKENS`` 保留同结构的暗色占位，
+  通过 :func:`get_tokens` / :func:`build_stylesheet` 取用，避免写死无法扩展。
+* **阴影**：最多两级（卡片 hover 一级、弹窗一级），QSS 无法做 box-shadow，
+  统一用「边框 + 底色台阶」模拟（见 ``#toolCard:hover``），禁止发光/重投影。
 """
 
 from __future__ import annotations
 
 from string import Template
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QPointF, QRectF, QSize, Qt
+from PyQt5.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import QApplication, QStyle
 
 # ==========================================================================
-# §3 设计令牌（唯一真源）
+# 设计令牌（唯一真源）
 # ==========================================================================
 
 #: 字体族：中文/混排 与 纯数值（等宽）分开声明。
 FONT_CJK = "'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif"
 FONT_MONO = "'Cascadia Mono', 'Consolas', 'JetBrains Mono', monospace"
 
-TOKENS = {
-    # ---- §3.1 中性灰阶（10 档，冷灰 blue-cast，hue 210）----
+#: SaaS 浅色令牌。字阶收敛为 12/13/14/16/20/24 px（QSS 用 pt 等值）；
+#: 旧键名（fs11/fs15/fs17/fs26/fs32）保留但值已映射到新阶，避免面板改动。
+TOKENS_LIGHT = {
+    # ---- 中性灰阶（冷灰 blue-cast，正文对比度 ≥4.5:1）----
     'n0': '#FFFFFF',
-    'n100': '#F5F7FA',
-    'n200': '#E7ECF2',
-    'n300': '#D2DAE3',
-    'n400': '#AEB9C6',
-    'n500': '#8592A2',
-    'n600': '#64717F',
-    'n700': '#47525F',
-    'n800': '#2C353F',
-    'n900': '#111820',
-    # ---- §3.2 表面与层次 ----
-    'sApp': '#F5F7FA',      # L0 窗口
-    'sPanel': '#FFFFFF',    # L1/L2/L4 白底
-    'sInset': '#F7F9FB',    # L3 内嵌凹陷（表格区/结果区/图区/只读文本）
-    'sHover': '#EFF3F8',    # 悬停底
-    'sSel': '#E4EEF6',      # 选中底
-    # ---- §3.3 语义色（4 组，每组 4 档）----
-    'primary': '#2F6A8C',
+    'n100': '#EFF1F5',
+    'n200': '#E2E6EC',
+    'n300': '#D0D6DE',
+    'n400': '#A6B0BC',
+    'n500': '#5F6B76',      # 提示文字：对白/inset/窗口底/选中底均 ≥4.5:1
+    'n600': '#5A6673',
+    'n700': '#454F5B',
+    'n800': '#2A323B',
+    'n900': '#14191F',
+    # ---- 表面与层次 ----
+    'sApp': '#F6F7F9',      # L0 窗口底
+    'sPanel': '#FFFFFF',    # L1/L2/L4 卡片底
+    'sInset': '#F0F2F5',    # L3 内嵌凹陷（表格区/结果区/图区/只读文本）
+    'sHover': '#EEF1F5',    # 悬停底
+    'sSel': '#E6EEF4',      # 选中底（唯一强调色的淡色阶）
+    # ---- 语义色（只表状态，不用于普通按钮填充）----
+    'primary': '#2F6A8C',           # 全项目唯一强调色
     'primaryHv': '#3A7B9F',
     'primaryActive': '#24546F',
     'primaryBg': '#EAF2F7',
@@ -70,7 +81,7 @@ TOKENS = {
     'infoBg': '#EDF2F8',
     'infoBorder': '#B9CCDF',
     'infoText': '#244C6D',
-    # ---- §3.4 图表色板（matplotlib 专用，按序分配）----
+    # ---- 图表色板（matplotlib 专用，按序分配；不参与界面 chrome）----
     'chart1': '#2F6A8C',
     'chart2': '#C4661F',
     'chart3': '#2E8A6E',
@@ -79,30 +90,45 @@ TOKENS = {
     'chart6': '#7A6B3F',
     'chart7': '#3E8BA6',
     'chart8': '#6E6259',
-    # ---- §3.5 字阶（QSS 值：pt）----
-    'fs32': '24pt',
-    'fs26': '19.5pt',
-    'fs17': '13pt',
-    'fs15': '11pt',
-    'fs14': '10.5pt',
-    'fs13': '10pt',
-    'fs12': '9pt',
-    'fs12s': '9pt',
-    'fs11': '8.5pt',
-    # ---- §3.6 间距 / 圆角 / 描边 / 尺寸 ----
+    # ---- 字阶（QSS 值：**整数 px**；名义 px 见 FONT_SIZES_PX）----
+    # 用 px 而非 pt：高 DPI 缩放下 pt 会换算成 13.33px 这类分数尺寸，
+    # 字形引擎按分数尺寸 hint 出软边（“发虚”）；整数 px 在 DPR1/2 下都是
+    # 整数物理像素，ClearType/hinting 正常出锐利字。
+    'fs12': '12px',        # 12px 说明/徽章
+    'fs12s': '12px',
+    'fs11': '12px',        # 旧键，收敛到下限 12px
+    'fs13': '13px',        # 13px 正文
+    'fs14': '14px',        # 14px 强调正文/卡片名
+    'fs15': '16px',        # 旧键 → 16px 小节标题
+    'fs16': '16px',       # 16px 区块标题
+    'fs17': '20px',       # 旧键 → 20px 页面标题
+    'fs20': '20px',       # 20px 大标题/KPI
+    'fs26': '20px',       # 旧键 → 20px
+    'fs24': '24px',       # 24px 主结果数值（字阶上限）
+    'fs32': '24px',       # 旧键 → 24px
+    # ---- 间距（4 的倍数）/ 圆角 / 描边 ----
     'sp1': '2px',
     'sp2': '4px',
     'sp3': '6px',
     'sp4': '8px',
     'sp5': '12px',
     'sp6': '16px',
-    'r1': '2px',
-    'r2': '4px',
-    'r3': '6px',
+    'sp7': '20px',
+    'sp8': '24px',
+    'sp9': '32px',
+    'sp10': '40px',
+    'r1': '6px',          # 输入框/列表/表格
+    'r2': '8px',          # 按钮/组框/chip
+    'r3': '8px',          # 菜单/浮层
+    'rCard': '10px',      # 卡片
+    'rBtn': '8px',        # 按钮
+    'rDlg': '14px',       # 弹窗
     'bw': '1px',
+    # ---- 尺寸 ----
     'hSm': '28px',
     'hMd': '32px',
     'hLg': '36px',
+    'hSearch': '44px',
     'hPageHeader': '44px',
     'hKpi': '76px',
     'hStatus': '26px',
@@ -112,10 +138,67 @@ TOKENS = {
     'fontMono': FONT_MONO,
 }
 
+#: 暗色令牌占位：与浅色同键同结构，本期未接线（范围外）。
+#: 接入方式：``build_stylesheet('dark')`` + ``apply_global_theme(theme=...)``，
+#: 面板侧只允许引用 TOKENS/语义工具，因此无需改动即可扩展。
+DARK_TOKENS = dict(TOKENS_LIGHT, **{
+    'n0': '#F5F6F8',
+    'n100': '#26272D',
+    'n200': '#2E3037',
+    'n300': '#3A3D45',
+    'n400': '#565B66',
+    'n500': '#8A93A0',
+    'n600': '#A8B1BC',
+    'n700': '#C6CCD4',
+    'n800': '#E2E6EB',
+    'n900': '#F2F4F7',
+    'sApp': '#17181C',      # 暗色底（任务规格预留值）
+    'sPanel': '#202126',    # 暗色卡片（任务规格预留值）
+    'sInset': '#1B1C21',
+    'sHover': '#26282F',
+    'sSel': '#23394A',
+    'primary': '#5B9BC4',
+    'primaryHv': '#6EA9CF',
+    'primaryActive': '#4A87AF',
+    'primaryBg': '#1E2C36',
+    'primaryBorder': '#33505F',
+    'primaryText': '#9CC6DF',
+    'successBg': '#1A2A24',
+    'successBorder': '#2F5245',
+    'successText': '#7FCDAE',
+    'warningBg': '#2E2617',
+    'warningBorder': '#5A4A24',
+    'warningText': '#E0BA6F',
+    'warningBgHv': '#3A301D',
+    'dangerBg': '#2E1D1F',
+    'dangerBorder': '#5C3336',
+    'dangerText': '#E8959A',
+    'infoBg': '#1C2530',
+    'infoBorder': '#33465C',
+    'infoText': '#9DBBD6',
+})
+
+#: 当前生效令牌（浅色）。历史名，外部面板可能 import。
+TOKENS = TOKENS_LIGHT
+
+
+def get_tokens(theme='light'):
+    """按主题名取令牌字典；未知主题回落浅色。"""
+    if theme == 'dark':
+        return DARK_TOKENS
+    return TOKENS_LIGHT
+
+
+def build_stylesheet(theme='light'):
+    """用指定主题的令牌展开全局 QSS 模板。"""
+    return Template(MAIN_STYLESHEET_TEMPLATE).substitute(get_tokens(theme))
+
 #: 代码里（非 QSS）需要用到数值时走这两个表，避免面板出现魔法值。
+#: 键名为名义 px（12/13/14/16/20/24 字阶）；旧键保留、值已映射到新阶。
 FONT_SIZES_PX = {
-    'fs32': 32, 'fs26': 26, 'fs17': 17, 'fs15': 15, 'fs14': 14,
-    'fs13': 13, 'fs12': 12, 'fs12s': 12, 'fs11': 11,
+    'fs11': 12, 'fs12': 12, 'fs12s': 12, 'fs13': 13, 'fs14': 14,
+    'fs15': 16, 'fs16': 16, 'fs17': 20, 'fs20': 20, 'fs24': 24,
+    'fs26': 20, 'fs32': 24,
 }
 
 SPACING_PX = {
@@ -124,9 +207,10 @@ SPACING_PX = {
 }
 
 SIZES_PX = {
-    'hSm': 28, 'hMd': 32, 'hLg': 36, 'hPageHeader': 44, 'hKpi': 76,
-    'hStatus': 26, 'hTab': 36, 'rowForm': 32, 'rowTable': 26, 'rowHead': 30,
-    'iconSm': 14, 'iconMd': 16,
+    'hSm': 28, 'hMd': 32, 'hLg': 36, 'hSearch': 44, 'hPageHeader': 44,
+    'hKpi': 76, 'hStatus': 26, 'hTab': 36,
+    'rowForm': 32, 'rowTable': 26, 'rowHead': 30,
+    'iconSm': 14, 'iconMd': 16, 'navW': 216, 'navWCollapsed': 64,
 }
 
 #: 图表色板（供 ``plotting`` / ``app_config`` / 3D 场景使用，禁止面板自取色）。
@@ -164,8 +248,8 @@ QTabBar::tab {
     color: $n600;
     border: none;
     border-bottom: 2px solid transparent;
-    padding: 0 14px;
-    min-height: 34px;
+    padding: 0 $sp6;
+    min-height: $hTab;
     font-size: $fs13;
 }
 QTabBar::tab:hover { color: $n800; background: $sHover; }
@@ -175,15 +259,15 @@ QTabBar::tab:selected {
     font-weight: 600;
 }
 QTabBar::tab:disabled { color: $n400; }
-/* 窄屏（<1280px）：短页签名 + 9pt + 8px 内边距。
-   实测 Microsoft YaHei 10pt 下 9 个全称页签共需 1471px，1024 窗口必然出
-   滚动箭头；短名 + 9pt 后为 942px，可完整显示。全称由 tooltip 与页头承载。 */
+/* 窄屏（<1280px）：短页签名 + 12px + 8px 内边距。
+   实测 Microsoft YaHei 13.3px 下 9 个全称页签共需 1471px，1024 窗口必然出
+   滚动箭头；短名 + 12px 后为 942px，可完整显示。全称由 tooltip 与页头承载。 */
 QTabBar[compact="true"]::tab { padding: 0 8px; font-size: $fs12s; }
 QTabBar[compact="true"]::tab:selected { font-weight: 600; }
 QTabBar QToolButton {
     background: $n100;
     border: 1px solid $n200;
-    border-radius: 2px;
+    border-radius: $r1;
     width: 24px;
 }
 
@@ -191,25 +275,26 @@ QTabBar QToolButton {
 QWidget#pageHeader {
     background: $sPanel;
     border-bottom: 1px solid $n200;
-    min-height: 43px;
+    min-height: $hPageHeader;
 }
 QLabel#pageTitle { font-size: $fs17; font-weight: 600; color: $n900; }
 QLabel#pageSubtitle { font-size: $fs12; color: $n600; }
 
 /* ---------- §4.3 组框 / 卡头 ---------- */
+/* ---------- §4.3 组框 / 卡头（密度 token：标题带 16、内距 8/12/16） ---------- */
 QGroupBox {
     background: $sPanel;
     border: 1px solid $n200;
     border-radius: $r2;
-    margin-top: 10px;
-    padding: 10px 12px 12px 12px;
+    margin-top: $sp6;            /* 标题带 ≥16px，标题不再压到首行控件 */
+    padding: $sp4 $sp6 $sp5 $sp6;
     font-weight: 600;
 }
 QGroupBox::title {
     subcontrol-origin: margin;
     subcontrol-position: top left;
-    left: 10px;
-    padding: 0 6px;
+    left: $sp5;
+    padding: 0 $sp3;
     background: $sPanel;
     color: $n800;
     font-size: $fs14;
@@ -217,18 +302,19 @@ QGroupBox::title {
 }
 QGroupBox:disabled { color: $n500; }
 
-/* ---------- §4.7 按钮四变体 ---------- */
+/* ---------- §4.7 按钮四变体（五态：default/hover/active/focus/disabled）---- */
 QPushButton {
-    min-height: 30px;
-    padding: 0 14px;
+    min-height: $hMd;
+    padding: 0 $sp6;             /* 左右 16px，避免文字贴按钮边 */
     background: $n0;
     color: $n800;
     border: 1px solid $n300;
-    border-radius: $r2;
+    border-radius: $rBtn;
     font-size: $fs13;
 }
 QPushButton:hover { background: $sHover; border-color: $n400; }
 QPushButton:pressed { background: $sSel; border-color: $primary; }
+QPushButton:focus { border-color: $primary; }
 QPushButton:disabled {
     background: $n100; border-color: $n200; color: $n400;
 }
@@ -244,6 +330,7 @@ QPushButton[variant="primary"]:hover {
 QPushButton[variant="primary"]:pressed {
     background: $primaryActive; border-color: $primaryActive;
 }
+QPushButton[variant="primary"]:focus { border-color: $primaryActive; }
 QPushButton[variant="primary"]:disabled {
     background: $n400; border-color: $n400; color: $n0;
 }
@@ -253,21 +340,25 @@ QPushButton[variant="secondary"] {
 QPushButton[variant="ghost"] {
     background: transparent;
     border: 1px solid transparent;
-    color: $primary;
+    color: $primaryText;
     padding: 0 8px;
 }
-QPushButton[variant="ghost"]:hover { background: $sHover; }
+QPushButton[variant="ghost"]:hover { background: $sHover; border-color: $n200; }
 QPushButton[variant="ghost"]:pressed { background: $sSel; }
+QPushButton[variant="ghost"]:focus { border-color: $primaryBorder; }
 QPushButton[variant="danger"] {
     background: $n0; border: 1px solid $dangerBorder; color: $dangerText;
 }
 QPushButton[variant="danger"]:hover { background: $dangerBg; }
 QPushButton[variant="danger"]:pressed { background: $dangerBg; border-color: $danger; }
+QPushButton[variant="danger"]:focus { border-color: $danger; }
 QPushButton[variant="warning"] {
-    background: $warningBg; border: 1px solid $warningBorder; color: $warningText;
+    /* SaaS：警告=白底琥珀描边（语义色只表状态，不整块填充） */
+    background: $n0; border: 1px solid $warningBorder; color: $warningText;
 }
-QPushButton[variant="warning"]:hover { background: $warningBgHv; }
+QPushButton[variant="warning"]:hover { background: $warningBg; border-color: $warning; }
 QPushButton[variant="warning"]:pressed { background: $warningBgHv; border-color: $warning; }
+QPushButton[variant="warning"]:focus { border-color: $warning; }
 QPushButton[compact="true"] { min-height: 24px; padding: 0 8px; }
 
 QToolButton {
@@ -280,10 +371,10 @@ QToolButton {
 QToolButton:hover { background: $sHover; border-color: $n200; }
 QToolButton:pressed { background: $sSel; }
 
-/* ---------- §4.9 输入控件 ---------- */
+/* ---------- §4.9 输入控件（五态；内距 token：横 12） ---------- */
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateTimeEdit {
-    min-height: 26px;
-    padding: 0 8px;
+    min-height: $hSm;
+    padding: 0 $sp5;
     background: $n0;
     color: $n800;
     border: 1px solid $n300;
@@ -318,7 +409,7 @@ QComboBox QAbstractItemView {
     selection-color: $n900;
     outline: none;
 }
-QCheckBox, QRadioButton { spacing: 6px; font-size: $fs13; color: $n700; }
+QCheckBox, QRadioButton { spacing: $sp4; font-size: $fs13; color: $n700; }
 QCheckBox::indicator, QRadioButton::indicator {
     width: 14px; height: 14px;
     border: 1px solid $n300;
@@ -359,8 +450,8 @@ QListWidget, QTreeWidget, QTreeView {
     alternate-background-color: $sInset;
 }
 QListWidget::item, QTreeWidget::item {
-    min-height: 26px;
-    padding: 2px 8px;
+    min-height: $hSm;
+    padding: $sp2 $sp5;
     border: none;
     color: $n700;
 }
@@ -374,7 +465,7 @@ QHeaderView::section {
     color: $n600;
     border: none;
     border-bottom: 1px solid $n300;
-    padding: 0 10px;
+    padding: 0 $sp5;
     min-height: 29px;
     font-size: $fs12s;
     font-weight: 600;
@@ -393,9 +484,9 @@ QTableWidget, QTableView {
     outline: none;
 }
 QTableWidget::item, QTableView::item {
-    /* 6px 而非 10px：数值列在 10pt 等宽字体下 "-0.052" 占 78px，
+    /* 横向 8px：数值列在 13px 等宽字体下 "-0.052" 占 78px，
        过多 padding 会把 88px 列的有效内容区压到 68px 并触发 Qt elide。 */
-    padding: 0 6px;
+    padding: 0 $sp4;
     border: none;
     border-bottom: 1px solid $n200;
 }
@@ -466,7 +557,7 @@ QMenu {
     padding: 4px;
 }
 QMenu::item {
-    padding: 6px 20px 6px 12px;
+    padding: $sp4 $sp8 $sp4 $sp5;
     border-radius: $r1;
     color: $n800;
     font-size: $fs13;
@@ -482,15 +573,15 @@ QToolTip {
     font-size: $fs12;
 }
 
-/* ---------- 结果卡（§4.5 / 信息呈现规范 §3） ---------- */
+/* ---------- 结果卡（信息呈现规范 §3） ---------- */
 QFrame#resultCard {
     background: $sPanel;
     border: 1px solid $n200;
-    border-radius: $r2;
+    border-radius: $rCard;
 }
 QLabel#resultCardTitle { color: $n800; font-size: $fs14; font-weight: 600; }
 QLabel#resultValue {
-    color: $n900; font-size: $fs32; font-weight: 700; font-family: $fontMono;
+    color: $n900; font-size: $fs32; font-weight: 600; font-family: $fontMono;
 }
 QLabel#resultValue[state="empty"] { color: $n500; }
 QLabel#resultValue[dense="true"] { font-size: $fs26; }
@@ -532,16 +623,22 @@ QLabel#hintText[kind="neutral"] { color: $n600; }
 QFrame#kpiCard {
     background: $n0;
     border: 1px solid $n200;
-    border-radius: $r2;
+    border-radius: $rCard;
 }
-QFrame#kpiAccent { border: none; border-radius: 0; }
+QFrame#kpiAccent {
+    border: none;
+    border-radius: 0;
+    /* 左侧条与卡片 10px 圆角同弧，避免方角戳出卡片圆角 */
+    border-top-left-radius: $rCard;
+    border-bottom-left-radius: $rCard;
+}
 QFrame#kpiAccent[tone="primary"] { background: $primary; }
 QFrame#kpiAccent[tone="success"] { background: $success; }
 QFrame#kpiAccent[tone="warning"] { background: $warning; }
 QFrame#kpiAccent[tone="neutral"] { background: $n300; }
 QLabel#kpiLabel { color: $n600; font-size: $fs12s; font-weight: 600; }
 QLabel#kpiValue {
-    color: $n900; font-size: $fs26; font-weight: 700; font-family: $fontMono;
+    color: $n900; font-size: $fs26; font-weight: 600; font-family: $fontMono;
 }
 QLabel#kpiValue[state="empty"] { color: $n500; }
 QLabel#kpiUnit { color: $n600; font-size: $fs12; }
@@ -574,8 +671,8 @@ QLabel#badge[tone="danger"] {
 /* ---------- §4.12 空态 / §4.13 错误态 ---------- */
 QFrame#emptyState {
     background: $sInset;
-    border: 1px dashed $n300;
-    border-radius: $r1;
+    border: 1px solid $n200;
+    border-radius: $r2;
 }
 QLabel#emptyTitle { color: $n600; font-size: $fs13; }
 QLabel#emptyHint { color: $n500; font-size: $fs12; }
@@ -613,12 +710,7 @@ QLabel#formulaLabel {
     font-family: $fontMono;
     font-size: $fs12;
 }
-QFrame#welcomeCard {
-    background: $sPanel;
-    border: 1px solid $n200;
-    border-radius: $r2;
-}
-QFrame#card { background: $sPanel; border: 1px solid $n200; border-radius: $r2; }
+QFrame#card { background: $sPanel; border: 1px solid $n200; border-radius: $rCard; }
 QFrame#inset { background: $sInset; border: 1px solid $n200; border-radius: $r1; }
 
 /* ---- 面板级语义组件：供各页替换历史内联 setStyleSheet 使用 ---- */
@@ -635,14 +727,14 @@ QLabel#textBody { color: $n700; }
 QFrame#featureCard {
     background: $sPanel;
     border: 1px solid $n200;
-    border-radius: $r2;
+    border-radius: $rCard;
     padding: 14px;
 }
 QFrame#featureCard:hover { background: $sInset; border-color: $n400; }
 QFrame#stepCard {
     background: $sPanel;
     border: 1px solid $n200;
-    border-radius: $r2;
+    border-radius: $rCard;
     padding: 4px;
     margin: 2px;
 }
@@ -673,9 +765,182 @@ QPushButton#dangerIconButton {
     border: none; border-radius: $r2;
 }
 QPushButton#dangerIconButton:hover { background: $dangerBorder; }
+
+/* ---------- 工具首页（布局 B）：搜索 / 分类 / 最近 / 工具卡片 ---------- */
+QFrame#homeTopBar {
+    background: $sPanel;
+    border-bottom: 1px solid $n200;
+}
+QLineEdit#homeSearch {
+    min-height: $hSearch;
+    padding: 0 40px;
+    font-size: $fs14;
+    background: $n0;
+    border: 1px solid $n300;
+    border-radius: $rBtn;
+    color: $n800;
+}
+QLineEdit#homeSearch:hover { border-color: $n400; }
+/* 焦点 2px 环：border 变粗不改外框尺寸，同步补偿 padding 保持文字不跳 */
+QLineEdit#homeSearch:focus {
+    border: 2px solid $primary;
+    padding: 0 39px;
+}
+QLineEdit#homeSearch:disabled { background: $n100; border-color: $n200; color: $n400; }
+
+QFrame#homeNav {
+    background: $sPanel;
+    border-right: 1px solid $n200;
+}
+QScrollArea#homeScroll { background: transparent; border: none; }
+QScrollArea#homeScroll > QWidget > QWidget { background: transparent; }
+QPushButton#navCollapse {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: $rBtn;
+    color: $n600;
+    min-height: 28px;
+    padding: 0 8px;
+    font-size: $fs12;
+}
+QPushButton#navCollapse:hover { background: $sHover; color: $n800; border-color: $n200; }
+QPushButton#navCollapse:pressed { background: $sSel; }
+QListWidget#categoryList {
+    background: transparent;
+    border: none;
+    outline: none;
+    font-size: $fs13;
+}
+QListWidget#categoryList::item {
+    min-height: 36px;
+    margin: 2px 12px;
+    padding: 0 8px;
+    border: none;
+    border-radius: $rBtn;
+    color: $n700;
+    background: transparent;
+}
+QListWidget#categoryList::item:hover { background: $sHover; color: $n800; }
+/* 分类选中：淡背景（2px 强调条二选一，本项目选淡背景） */
+QListWidget#categoryList::item:selected {
+    background: $sSel;
+    color: $primaryText;
+    font-weight: 600;
+}
+QListWidget#categoryList::item:selected:disabled { color: $n500; font-weight: 400; }
+/* 折叠态（64px 轨）：收紧内距、字号降到 12px，保证双字短标完整可见 */
+QListWidget#categoryList[collapsed="true"]::item {
+    margin: 2px 4px;
+    padding: 0 2px;
+    font-size: $fs12;
+    text-align: center;
+}
+QLabel#navGlyph {
+    color: $n600;
+    font-size: $fs14;
+    font-weight: 500;
+    background: transparent;
+}
+
+/* 卡片 hover 浮层内的收藏 / 更多（QToolButton） */
+QToolButton#cardIconButton {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: $r1;
+    color: $n500;
+    min-width: 24px;
+    min-height: 24px;
+    padding: 0;
+}
+QToolButton#cardIconButton:hover { background: $sHover; border-color: $n200; color: $n800; }
+QToolButton#cardIconButton:pressed { background: $sSel; }
+QToolButton#cardIconButton:focus { border-color: $primaryBorder; }
+QToolButton#cardIconButton:checked {
+    background: $primaryBg;
+    border-color: $primaryBorder;
+    color: $primary;
+}
+QToolButton#cardIconButton:disabled { color: $n400; background: transparent; }
+/* 更多按钮用菜单但不显示下拉小箭头（避免 24px 内拥挤） */
+QToolButton#cardIconButton::menu-indicator { width: 0; height: 0; image: none; }
+
+QPushButton#recentChip {
+    min-height: 36px;
+    padding: 0 14px;
+    background: $sPanel;
+    border: 1px solid $n200;
+    border-radius: $rBtn;
+    color: $n700;
+    font-size: $fs13;
+}
+QPushButton#recentChip:hover {
+    border-color: $primaryBorder;
+    background: $n0;
+    color: $n800;
+}
+QPushButton#recentChip:pressed { border-color: $primary; background: $sSel; }
+QPushButton#recentChip:focus { border-color: $primary; }
+
+QFrame#toolCard {
+    background: $sPanel;
+    border: 1px solid $n200;
+    border-radius: $rCard;
+}
+/* 卡片 hover：一级反馈，只换边框/底色台阶，不改尺寸、不加投影 */
+QFrame#toolCard:hover {
+    border-color: $primaryBorder;
+    background: $n0;
+}
+QFrame#toolCard[pressed="true"] {
+    border-color: $primary;
+    background: $sHover;
+}
+QFrame#toolCard:focus {
+    border-color: $primary;
+}
+QLabel#toolCardName {
+    color: $n800;
+    font-size: $fs14;
+    font-weight: 500;
+    background: transparent;
+}
+QLabel#toolCardDesc {
+    color: $n600;
+    font-size: $fs12;
+    background: transparent;
+}
+QFrame#toolCardActions {
+    background: $sPanel;
+    border: none;
+    border-radius: $r1;
+}
+
+/* ---------- 页签工作区轻量工具条 ---------- */
+QFrame#workspaceBar {
+    background: $sPanel;
+    border-bottom: 1px solid $n200;
+}
+QLabel#workspaceTitle {
+    color: $n900;
+    font-size: $fs16;
+    font-weight: 600;
+    background: transparent;
+}
+QPushButton#backHomeBtn {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: $rBtn;
+    color: $primaryText;
+    min-height: $hMd;
+    padding: 0 12px;
+    font-size: $fs13;
+}
+QPushButton#backHomeBtn:hover { background: $sHover; border-color: $n200; }
+QPushButton#backHomeBtn:pressed { background: $sSel; }
+QPushButton#backHomeBtn:focus { border-color: $primaryBorder; }
 """
 
-MAIN_STYLESHEET = Template(MAIN_STYLESHEET_TEMPLATE).substitute(TOKENS)
+MAIN_STYLESHEET = build_stylesheet('light')
 
 #: 兼容旧名（历史上被 import 过）
 STATUSBAR_STYLE = ''
@@ -702,6 +967,9 @@ def set_variant(widget, variant):
         return
     widget.setProperty('variant', variant)
     repolish(widget)
+    # 变体决定图标颜色（primary 上白 / 语义变体取字色），切换后重绘
+    if widget.property('iconName'):
+        _apply_button_icon(widget)
 
 
 def set_prop(widget, name, value):
@@ -724,18 +992,21 @@ def set_text_tone(label, tone=''):
     set_prop(label, 'tone', tone)
 
 
-def apply_global_theme(app=None):
-    """把主题挂到 ``QApplication``（独立窗口也能拿到样式）。"""
+def apply_global_theme(app=None, theme='light'):
+    """把主题挂到 ``QApplication``（独立窗口也能拿到样式）。
+
+    ``theme``：``'light'``（默认，本期唯一落地）或 ``'dark'``（令牌已预留）。
+    """
     app = app or QApplication.instance()
     if app is None:
         return None
     app.setStyle('Fusion')
-    app.setStyleSheet(MAIN_STYLESHEET)
+    app.setStyleSheet(build_stylesheet(theme))
     return app
 
 
 # ==========================================================================
-# 图标
+# 图标：单色线性工厂（禁彩色系统图标；颜色随按钮变体自动切换）
 # ==========================================================================
 
 ICON_MAP = {
@@ -754,10 +1025,172 @@ ICON_MAP = {
 }
 
 
-def set_button_icon(button, icon_name):
-    """Set a standard icon on a button by name."""
-    icon_id = ICON_MAP.get(icon_name, QStyle.SP_FileIcon)
-    button.setIcon(button.style().standardIcon(icon_id))
+def _icon_open(p):
+    path = QPainterPath()
+    path.moveTo(1.8, 4.6)
+    path.lineTo(6.2, 4.6)
+    path.lineTo(7.6, 6.3)
+    path.lineTo(14.2, 6.3)
+    path.lineTo(14.2, 12.6)
+    path.lineTo(1.8, 12.6)
+    path.closeSubpath()
+    p.drawPath(path)
+
+
+def _icon_file(p):
+    path = QPainterPath()
+    path.addRoundedRect(QRectF(4, 2.4, 8, 11.2), 1.2, 1.2)
+    p.drawPath(path)
+    p.drawLine(QPointF(6.2, 7.6), QPointF(9.8, 7.6))
+    p.drawLine(QPointF(6.2, 10.2), QPointF(9.8, 10.2))
+
+
+def _icon_delete(p):
+    p.drawLine(QPointF(3.4, 4.6), QPointF(12.6, 4.6))
+    p.drawLine(QPointF(6.4, 2.6), QPointF(9.6, 2.6))
+    p.drawLine(QPointF(7, 2.6), QPointF(7, 4.6))
+    p.drawLine(QPointF(9, 2.6), QPointF(9, 4.6))
+    path = QPainterPath()
+    path.moveTo(4.6, 4.6)
+    path.lineTo(5.4, 13.2)
+    path.lineTo(10.6, 13.2)
+    path.lineTo(11.4, 4.6)
+    p.drawPath(path)
+    p.drawLine(QPointF(6.9, 6.8), QPointF(7.1, 11.2))
+    p.drawLine(QPointF(9.1, 6.8), QPointF(8.9, 11.2))
+
+
+def _icon_clear(p):
+    p.drawEllipse(QPointF(8, 8), 5.4, 5.4)
+    p.drawLine(QPointF(4.2, 11.8), QPointF(11.8, 4.2))
+
+
+def _icon_reload(p):
+    p.drawArc(QRectF(3, 3, 10, 10), 40 * 16, 275 * 16)
+    # 缺口处箭头
+    p.drawLine(QPointF(9.2, 3.6), QPointF(12.2, 4.4))
+    p.drawLine(QPointF(12.2, 4.4), QPointF(11.6, 7.3))
+
+
+def _icon_apply(p):
+    p.drawLine(QPointF(3.4, 8.6), QPointF(6.6, 11.8))
+    p.drawLine(QPointF(6.6, 11.8), QPointF(12.6, 4.6))
+
+
+def _icon_save(p):
+    path = QPainterPath()
+    path.addRoundedRect(QRectF(2.6, 2.6, 10.8, 10.8), 1.4, 1.4)
+    p.drawPath(path)
+    p.drawLine(QPointF(5.4, 2.6), QPointF(5.4, 6.2))
+    p.drawLine(QPointF(10.6, 2.6), QPointF(10.6, 6.2))
+    p.drawLine(QPointF(5.4, 6.2), QPointF(10.6, 6.2))
+    p.drawLine(QPointF(5, 10.8), QPointF(11, 10.8))
+
+
+def _icon_play(p):
+    path = QPainterPath()
+    path.moveTo(5.4, 3.4)
+    path.lineTo(13, 8)
+    path.lineTo(5.4, 12.6)
+    path.closeSubpath()
+    p.drawPath(path)
+
+
+def _icon_export(p):
+    path = QPainterPath()
+    path.addRoundedRect(QRectF(3, 8.4, 10, 5.2), 1.2, 1.2)
+    p.drawPath(path)
+    p.drawLine(QPointF(8, 6.6), QPointF(8, 2.8))
+    p.drawLine(QPointF(5.8, 5), QPointF(8, 2.8))
+    p.drawLine(QPointF(10.2, 5), QPointF(8, 2.8))
+
+
+def _icon_copy(p):
+    path1 = QPainterPath()
+    path1.addRoundedRect(QRectF(2.6, 4.8, 7.6, 8.6), 1.2, 1.2)
+    p.drawPath(path1)
+    path2 = QPainterPath()
+    path2.addRoundedRect(QRectF(5.8, 2.6, 7.6, 8.6), 1.2, 1.2)
+    p.drawPath(path2)
+
+
+_ICON_DRAWERS = {
+    'open': _icon_open,
+    'file': _icon_file,
+    'delete': _icon_delete,
+    'clear': _icon_clear,
+    'reload': _icon_reload,
+    'refresh': _icon_reload,
+    'apply': _icon_apply,
+    'save': _icon_save,
+    'export': _icon_save,
+    'play': _icon_play,
+    'run': _icon_play,
+    'copy': _icon_copy,
+}
+
+
+def screen_device_pixel_ratio():
+    """当前屏幕设备像素比（离屏/单屏取 primaryScreen；拿不到回 1.0）。"""
+    screen = QApplication.primaryScreen()
+    return float(screen.devicePixelRatio()) if screen is not None else 1.0
+
+
+def _icon_color_for(button):
+    """图标颜色 = 按钮当前文本角色（primary 白 / 语义变体取其字色 / 默认次要灰）。"""
+    variant = button.property('variant') or ''
+    if variant == 'primary':
+        return QColor(TOKENS['n0'])
+    if variant == 'warning':
+        return QColor(TOKENS['warningText'])
+    if variant == 'danger':
+        return QColor(TOKENS['dangerText'])
+    if variant == 'ghost':
+        return QColor(TOKENS['primaryText'])
+    if not button.isEnabled():
+        return QColor(TOKENS['n400'])
+    return QColor(TOKENS['n600'])
+
+
+def _apply_button_icon(button):
+    """按 ``iconName`` 属性重绘单色图标；未知名称回落系统标准图标。"""
+    name = button.property('iconName')
+    if not name:
+        return
+    size = int(button.property('iconSizePx') or 16)
+    drawer = _ICON_DRAWERS.get(name)
+    if drawer is None:
+        icon_id = ICON_MAP.get(name, QStyle.SP_FileIcon)
+        button.setIcon(button.style().standardIcon(icon_id))
+        return
+    # 按 DPR 放大光栅再标回 devicePixelRatio：16px 逻辑图标在 200% 下
+    # 以 32px 物理像素绘制，避免位图拉伸造成的“发虚”图标。
+    # 注意：必须**画完再** setDevicePixelRatio——先标记会让 QPainter 按
+    # 逻辑尺寸（px/dpr）裁剪画布，超出部分被切掉。
+    dpr = screen_device_pixel_ratio()
+    px = max(1, int(round(size * dpr)))
+    pix = QPixmap(px, px)
+    pix.fill(Qt.transparent)
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.Antialiasing, True)
+    painter.scale(px / 16.0, px / 16.0)
+    pen = QPen(_icon_color_for(button), 1.5)
+    pen.setCapStyle(Qt.RoundCap)
+    pen.setJoinStyle(Qt.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.NoBrush)
+    drawer(painter)
+    painter.end()
+    pix.setDevicePixelRatio(dpr)
+    button.setIcon(QIcon(pix))
+    button.setIconSize(QSize(size, size))
+
+
+def set_button_icon(button, icon_name, size=16):
+    """给按钮设置单色线性图标（记录 iconName，变体切换时自动换色重绘）。"""
+    button.setProperty('iconName', icon_name)
+    button.setProperty('iconSizePx', size)
+    _apply_button_icon(button)
 
 
 # ==========================================================================

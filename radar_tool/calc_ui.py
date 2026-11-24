@@ -48,7 +48,7 @@ class CalcPanel(QWidget):
         layout.setSpacing(8)
 
         # 页头（V2 §4.2：每页仅 1 个标题区）
-        header = PageHeader('指标计算器', '7 个常用射频参数计算器；结果区为 L1 主结果 + 参数 + 提示')
+        header = PageHeader('指标计算器', '天线 / 雷达 / 链路 / 测向常用工程计算')
         layout.addWidget(header)
 
         # 主区域
@@ -838,7 +838,7 @@ class _ArrayParamCalc(_BaseCalc):
         self.spin_Ge.setSuffix(' dBi')
         layout.addWidget(self.spin_Ge, 4, 1)
 
-        self.btn_calc = QPushButton('📊 计算阵列')
+        self.btn_calc = QPushButton('计算阵列')
         self.btn_calc.clicked.connect(self._on_calc)
         style_calc_button(self.btn_calc)
         layout.addWidget(self.btn_calc, 10, 0, 1, 3)

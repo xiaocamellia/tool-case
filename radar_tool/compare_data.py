@@ -265,7 +265,7 @@ class CompareDataMixin:
         try:
             ensure_file_size(filepath, label=label)
         except InputResourceError as exc:
-            self.status_label.setText(f'⚠ {exc}')
+            self.status_label.setText(f'{exc}')
             return
         if self._start_compare_file_load(kind, filepath):
             return
