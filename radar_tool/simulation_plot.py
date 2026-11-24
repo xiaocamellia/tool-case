@@ -28,7 +28,7 @@ class SimulationPlotMixin:
 
         # 标注编号
         for i, (x, y, z) in enumerate(zip(xs, ys, zs)):
-            ax.text(x, y, z, f"  {i+1}", fontsize=8, fontweight="bold", color=CHART_COLORS[0])
+            ax.text(x, y, z, f"  {i+1}", color=CHART_COLORS[0])
 
         # 绘制阵面（矩形的Y-Z平面示意）
         y_margin = max(np.ptp(ys), 0.05) * 0.15
@@ -78,14 +78,13 @@ class SimulationPlotMixin:
                 color=color,
                 linewidth=2.2,
                 arrow_length_ratio=0.15,
-                label=f"目标{idx + 1} θ={theta}°, φ={phi}°",
-            )
+                label=f"目标{idx + 1} θ={theta}°, φ={phi}°")
 
         # 坐标轴标注
-        ax.set_xlabel("X (法线)", fontsize=10, labelpad=8)
-        ax.set_ylabel("Y (右)", fontsize=10, labelpad=8)
-        ax.set_zlabel("Z (上)", fontsize=10, labelpad=8)
-        ax.set_title("阵列布局 (3D) - 右手坐标系", fontsize=11, fontweight="bold")
+        ax.set_xlabel("X (法线)", labelpad=8)
+        ax.set_ylabel("Y (右)", labelpad=8)
+        ax.set_zlabel("Z (上)", labelpad=8)
+        ax.set_title("阵列布局 (3D) - 右手坐标系")
 
         # 设置坐标范围
         max_span = max(y_span, z_span, 0.15)
@@ -96,7 +95,7 @@ class SimulationPlotMixin:
         # 设置视角（从右前上方看）
         ax.view_init(elev=25, azim=-60)
 
-        ax.legend(fontsize=8, loc="upper right")
+        ax.legend(loc="upper right")
 
         fig.tight_layout()
         self.array_canvas.draw()
@@ -125,14 +124,13 @@ class SimulationPlotMixin:
                 linestyle=":",
                 linewidth=1.6,
                 alpha=0.9,
-                label=f"估计{idx + 1}: {theta_est:.2f}°",
-            )
+                label=f"估计{idx + 1}: {theta_est:.2f}°")
 
         ax.set_xlabel("角度 (°)")
         ax.set_ylabel("功率 (dB)")
-        ax.set_title("DOA估计空间谱", fontsize=12, fontweight="bold")
+        ax.set_title("DOA估计空间谱")
         ax.grid(True, linestyle="--", alpha=0.3)
-        ax.legend(fontsize=9)
+        ax.legend()
 
         fig.tight_layout()
         self.spectrum_canvas.draw()
@@ -157,16 +155,16 @@ class SimulationPlotMixin:
             ax1.axvline(0, color=CHART_COLORS[2], linestyle="--", linewidth=1.5, label="无偏")
             ax1.set_xlabel("θ误差 (°)")
             ax1.set_ylabel("概率密度")
-            ax1.set_title("方位角误差分布", fontsize=11, fontweight="bold")
+            ax1.set_title("方位角误差分布")
             ax1.grid(True, linestyle="--", alpha=0.3)
-            ax1.legend(fontsize=8)
+            ax1.legend()
 
             ax2 = fig.add_subplot(222)
             ax2.scatter(range(len(errors)), errors, s=8, alpha=0.5, color=CHART_COLORS[4])
             ax2.axhline(0, color=CHART_COLORS[2], linestyle="--", linewidth=1.0)
             ax2.set_xlabel("试验次数")
             ax2.set_ylabel("θ误差 (°)")
-            ax2.set_title("方位角各次试验误差", fontsize=11, fontweight="bold")
+            ax2.set_title("方位角各次试验误差")
             ax2.grid(True, linestyle="--", alpha=0.3)
 
             ax3 = fig.add_subplot(223)
@@ -176,16 +174,16 @@ class SimulationPlotMixin:
             ax3.axvline(0, color=CHART_COLORS[2], linestyle="--", linewidth=1.5, label="无偏")
             ax3.set_xlabel("φ误差 (°)")
             ax3.set_ylabel("概率密度")
-            ax3.set_title("俯仰角误差分布", fontsize=11, fontweight="bold")
+            ax3.set_title("俯仰角误差分布")
             ax3.grid(True, linestyle="--", alpha=0.3)
-            ax3.legend(fontsize=8)
+            ax3.legend()
 
             ax4 = fig.add_subplot(224)
             ax4.scatter(range(len(errors_phi)), errors_phi, s=8, alpha=0.5, color=CHART_COLORS[1])
             ax4.axhline(0, color=CHART_COLORS[2], linestyle="--", linewidth=1.0)
             ax4.set_xlabel("试验次数")
             ax4.set_ylabel("φ误差 (°)")
-            ax4.set_title("俯仰角各次试验误差", fontsize=11, fontweight="bold")
+            ax4.set_title("俯仰角各次试验误差")
             ax4.grid(True, linestyle="--", alpha=0.3)
         else:
             # 1D模式: 2个子图 (保持不变)
@@ -196,16 +194,16 @@ class SimulationPlotMixin:
             ax1.axvline(0, color=CHART_COLORS[2], linestyle="--", linewidth=1.5, label="无偏")
             ax1.set_xlabel("误差 (°)")
             ax1.set_ylabel("概率密度")
-            ax1.set_title("误差分布直方图", fontsize=11, fontweight="bold")
+            ax1.set_title("误差分布直方图")
             ax1.grid(True, linestyle="--", alpha=0.3)
-            ax1.legend(fontsize=8)
+            ax1.legend()
 
             ax2 = fig.add_subplot(122)
             ax2.scatter(range(len(errors)), errors, s=8, alpha=0.5, color=CHART_COLORS[4])
             ax2.axhline(0, color=CHART_COLORS[2], linestyle="--", linewidth=1.0)
             ax2.set_xlabel("试验次数")
             ax2.set_ylabel("误差 (°)")
-            ax2.set_title("各次试验误差", fontsize=11, fontweight="bold")
+            ax2.set_title("各次试验误差")
             ax2.grid(True, linestyle="--", alpha=0.3)
 
         fig.tight_layout()
@@ -223,8 +221,7 @@ class SimulationPlotMixin:
             aspect="auto",
             origin="lower",
             extent=[thetas[0], thetas[-1], phis[0], phis[-1]],
-            cmap="jet",
-        )
+            cmap="jet")
         fig.colorbar(im, ax=ax, label="功率 (dB)")
         for idx, target in enumerate(targets):
             ax.plot(
@@ -232,8 +229,7 @@ class SimulationPlotMixin:
                 target["phi"],
                 "g*",
                 markersize=13,
-                label=f"真实{idx + 1} θ={target['theta']}°, φ={target['phi']}°",
-            )
+                label=f"真实{idx + 1} θ={target['theta']}°, φ={target['phi']}°")
         for idx, (theta_est, phi_est) in enumerate(zip(theta_ests, phi_ests)):
             ax.plot(
                 theta_est,
@@ -241,12 +237,11 @@ class SimulationPlotMixin:
                 "rx",
                 markersize=11,
                 markeredgewidth=2.5,
-                label=f"估计{idx + 1} θ={theta_est:.2f}°, φ={phi_est:.2f}°",
-            )
+                label=f"估计{idx + 1} θ={theta_est:.2f}°, φ={phi_est:.2f}°")
         ax.set_xlabel("方位角 (°)")
         ax.set_ylabel("俯仰角 (°)")
-        ax.set_title("二维DOA估计空间谱", fontsize=12, fontweight="bold")
-        ax.legend(fontsize=9)
+        ax.set_title("二维DOA估计空间谱")
+        ax.legend()
 
         fig.tight_layout()
         self.spectrum_canvas.draw()

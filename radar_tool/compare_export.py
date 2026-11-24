@@ -18,6 +18,7 @@ from PyQt5.QtWidgets import (
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.figure import Figure
+from .plotting import export_figure
 from .alignment import (
     apply_time_mapping, calculate_error_metrics, estimate_time_mapping,
     interpolate_at,
@@ -386,10 +387,11 @@ class CompareExportMixin:
                     ('trajectory', '图件_08_轨迹对比.png'),
                     ('algorithms', '图件_09_算法对比.png'),
                 ):
-                    self.compare_figures[key].savefig(
+                    export_figure(
+                        self.compare_figures[key],
                         os.path.join(temporary_directory, filename),
                         dpi=240,
-                        bbox_inches='tight',
+                        profile='paper',
                     )
 
             atomic_export_batch(batch_directory, write_batch)

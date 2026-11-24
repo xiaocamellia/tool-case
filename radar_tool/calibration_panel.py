@@ -63,6 +63,7 @@ from .export_safety import (
     write_dataframe_csv,
 )
 from .logger import get_logger
+from .plotting import export_figure
 from .ui_theme import (
     CHART_COLORS, TOKENS, set_prop, set_variant, style_primary_button,
     style_warning_button,
@@ -967,8 +968,8 @@ class CalibrationPanel(QWidget):
                     index=False,
                     encoding='utf-8-sig',
                 )
-                self.figure.savefig(
-                    image_path, dpi=300, bbox_inches='tight'
+                export_figure(
+                    self.figure, image_path, dpi=300, profile='paper',
                 )
                 with open(metadata_path, 'w', encoding='utf-8') as file:
                     json.dump(

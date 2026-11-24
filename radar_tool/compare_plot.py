@@ -13,16 +13,14 @@ from PyQt5.QtWidgets import (
     QGridLayout, QDialog, QDialogButtonBox, QGroupBox, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea,
     QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QTextEdit,
-    QVBoxLayout, QWidget,
-)
+    QVBoxLayout, QWidget)
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.figure import Figure
 from .ui_theme import CHART_COLORS  # V2 §3.4 图表色板
 from .alignment import (
     apply_time_mapping, calculate_error_metrics, estimate_time_mapping,
-    interpolate_at,
-)
+    interpolate_at)
 from .data_loader import DataLoader, read_numeric_table
 from .error_ui import handle_ui_exception
 from .errors import ExportError, safe_exception_message
@@ -38,8 +36,7 @@ logger = get_logger("compare_analysis")
 class ComparePlotMixin:
     def _render_compare_results(
         self, radar_sample, truth_sample, gps_interpolated_sample, results,
-        mapping, alignment_candidates,
-    ):
+        mapping, alignment_candidates):
         radar_time_s = np.asarray(radar_sample, dtype=float) / (
             self._compare_rate_to_hz(self.spin_cmp_radar_target)
         )
@@ -231,7 +228,7 @@ class ComparePlotMixin:
             )
             ax.plot(radar_plot_x, radar_values, color=CHART_COLORS[0], linewidth=1.2, label='雷达原始')
             ax.plot(truth_plot_x, truth_values, color=CHART_COLORS[3], linewidth=1.1, linestyle='--', label='真值原始')
-            ax.set_title(config['label'], fontsize=10, fontweight='bold')
+            ax.set_title(config['label'])
             ax.set_xlabel('相对时间 (s)')
             ax.set_ylabel(config['unit'])
             style_axes_legend(ax)
@@ -275,13 +272,11 @@ class ComparePlotMixin:
             )
             axis.plot(
                 original_x, original_y, color=CHART_COLORS[7], linewidth=1.0,
-                label='截取前（雷达原始）',
-            )
+                label='截取前（雷达原始）')
             axis.plot(
                 current_x, current_y, color=CHART_COLORS[0], linewidth=1.35,
-                label='截取/过滤后',
-            )
-            axis.set_title(config['label'], fontsize=10, fontweight='bold')
+                label='截取/过滤后')
+            axis.set_title(config['label'])
             axis.set_xlabel(current_xlabel)
             axis.set_ylabel(config['unit'])
             style_axes_legend(axis)
@@ -289,8 +284,7 @@ class ComparePlotMixin:
         figure.tight_layout(pad=1.1)
         self.compare_canvases['range'].draw_idle()
     def _plot_interpolation_comparison(
-        self, truth_sample, gps_interpolated_sample, results,
-    ):
+        self, truth_sample, gps_interpolated_sample, results):
         figure = self.compare_figures['interpolation']
         figure.clear()
         count = len(results)
@@ -308,14 +302,12 @@ class ComparePlotMixin:
             )
             axis.plot(
                 raw_x, raw_truth, color=CHART_COLORS[7], linewidth=1.0,
-                label='GPS 原始点（按真实时间定位）',
-            )
+                label='GPS 原始点（按真实时间定位）')
             axis.plot(
                 interpolated_x, interpolated_truth, color=CHART_COLORS[3],
                 linewidth=1.25, linestyle='--',
-                label=f'GPS 时间插值后（目标 {target_hz:.6g} Hz）',
-            )
-            axis.set_title(config['label'], fontsize=10, fontweight='bold')
+                label=f'GPS 时间插值后（目标 {target_hz:.6g} Hz）')
+            axis.set_title(config['label'])
             axis.set_xlabel('相对时间 (s)')
             axis.set_ylabel(config['unit'])
             style_axes_legend(axis)
@@ -338,12 +330,10 @@ class ComparePlotMixin:
                 mean_error = float(np.mean(finite))
                 axis.axhline(
                     mean_error, color=CHART_COLORS[3], linewidth=1.0,
-                    linestyle='--', label=f'平均差值 {mean_error:.6g}',
-                )
+                    linestyle='--', label=f'平均差值 {mean_error:.6g}')
                 style_axes_legend(axis)
             axis.axhline(0.0, color=CHART_COLORS[7], linewidth=0.8)
-            axis.set_title(f"{item['config']['label']} - {title}", fontsize=10,
-                           fontweight='bold')
+            axis.set_title(f"{item['config']['label']} - {title}")
             axis.set_xlabel('雷达样点索引')
             axis.set_ylabel(f"差值 ({item['config']['unit']})")
             axis.grid(True, linestyle='--', alpha=0.22)
@@ -365,8 +355,7 @@ class ComparePlotMixin:
                 ax.plot(plot_sample, radar, color=CHART_COLORS[0], linewidth=1.4, label='雷达数据')
                 ax.plot(
                     plot_sample, truth, color=CHART_COLORS[3], linewidth=1.2,
-                    linestyle='--', label='对齐后 GPS 真值',
-                )
+                    linestyle='--', label='对齐后 GPS 真值')
                 ax.set_ylabel(config['unit'])
                 style_axes_legend(ax)
             elif mode == 'error':
@@ -382,7 +371,7 @@ class ComparePlotMixin:
                 ax.axvline(0.0, color=CHART_COLORS[3], linewidth=1.0)
                 ax.set_xlabel(f"误差 ({config['unit']})")
                 ax.set_ylabel('样点数')
-            ax.set_title(config['label'], fontsize=10, fontweight='bold')
+            ax.set_title(config['label'])
             if mode != 'distribution':
                 ax.set_xlabel('对齐后雷达样点索引')
             ax.grid(True, linestyle='--', alpha=0.22)
@@ -417,7 +406,7 @@ class ComparePlotMixin:
                 ax.set_aspect('equal', adjustable='datalim')
             ax.set_xlabel('X (m)')
             ax.set_ylabel('Y (m)')
-            ax.set_title('雷达与真值轨迹', fontsize=11, fontweight='bold')
+            ax.set_title('雷达与真值轨迹')
             style_axes_legend(ax)
             ax.grid(True, linestyle='--', alpha=0.22)
         figure.tight_layout(pad=1.1)
@@ -434,7 +423,7 @@ class ComparePlotMixin:
         ax.set_xticks(x)
         ax.set_xticklabels(labels)
         ax.set_ylabel(METRIC_BY_KEY[self.combo_cmp_reference.currentData()]['unit'])
-        ax.set_title('参考维度的对齐算法误差比较', fontsize=11, fontweight='bold')
+        ax.set_title('参考维度的对齐算法误差比较')
         style_axes_legend(ax)
         ax.grid(True, axis='y', linestyle='--', alpha=0.22)
         figure.tight_layout(pad=1.1)
