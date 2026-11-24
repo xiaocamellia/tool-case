@@ -112,18 +112,21 @@ class WordExportMixin:
         doc.add_page_break()
     def _add_h1(self, doc, ns, text):
         """添加一级标题"""
-        p = doc.add_paragraph()
-        p.style = self._pstyle(doc, ns, 'Report_H1')
-        p.add_run(text)
+        self._add_heading(doc, ns, text, 1)
     def _add_h2(self, doc, ns, text):
         """添加二级标题"""
-        p = doc.add_paragraph()
-        p.style = self._pstyle(doc, ns, 'Report_H2')
-        p.add_run(text)
+        self._add_heading(doc, ns, text, 2)
     def _add_h3(self, doc, ns, text):
         """添加三级标题"""
+        self._add_heading(doc, ns, text, 3)
+    def _add_heading(self, doc, ns, text, level: int):
+        """按 1..4 档输出 Report_H*（自带 outlineLvl，导航窗格可见，D9）。"""
+        level = max(1, min(4, int(level)))
+        style_key = f'Report_H{level}'
+        if style_key not in ns:
+            style_key = 'Report_H3'
         p = doc.add_paragraph()
-        p.style = self._pstyle(doc, ns, 'Report_H3')
+        p.style = self._pstyle(doc, ns, style_key)
         p.add_run(text)
     def _add_body(self, doc, ns, text):
         """添加正文（带首行缩进）"""
@@ -182,115 +185,220 @@ class WordExportMixin:
                 metadata['parameters'], ensure_ascii=False, sort_keys=True
             ),
         ]
-    def _add_record_section(self, doc, ns, record, record_index, img_quality, fig_counter, image_errors=None):
-        """完整单条记录布局"""
-        rec_title = record.get('title', f'记录{record_index + 1}')
-        self._add_h2(doc, ns, f'第{record_index + 1}条记录：{rec_title}')
+    def _add_record_section(self, doc, ns, record, record_index, img_quality, fig_counter, image_errors=None, base_level=1):
+        """完整单条记录布局。
 
-        # 试验基础信息区块
+        base_level: 记录标题档位。单记录=1 (记录H1/章节H2/步骤H3);
+        多记录=2 (任务H1/记录H2/章节H3/步骤H4). D9-A.
+        """
+        rec_title = record.get('title', f'记录{record_index + 1}')
+        self._add_heading(doc, ns, f'第{record_index + 1}条记录：{rec_title}', base_level)
+
         self._add_field_info(doc, ns, '试验日期', record.get('date', ''))
         self._add_field_info(doc, ns, '试验人员', record.get('personnel', ''))
         self._add_field_info(doc, ns, '试验地点', record.get('location', ''))
         self._add_field_info(doc, ns, '环境条件', record.get('conditions', ''))
         self._add_field_info(doc, ns, '模板类型', record.get('template', ''))
+        trial = record.get('trial_time') or {}
+        if isinstance(trial, dict):
+            self._add_field_info(doc, ns, '试验开始', trial.get('start') or '')
+            self._add_field_info(doc, ns, '试验结束', trial.get('end') or '')
 
-        # 试验内容
+        img_width = self._IMG_WIDTH_MAP.get(img_quality, Inches(5.0))
+        sections = record.get('sections')
+
+        if isinstance(sections, list) and sections:
+            content = record.get('content', '').strip()
+            if content:
+                self._add_heading(doc, ns, '试验内容', base_level + 1)
+                for line in content.split('\n'):
+                    self._add_body(doc, ns, line)
+
+            for section in sections:
+                if not isinstance(section, dict):
+                    continue
+                title = str(section.get('title') or '').strip()
+                if title:
+                    self._add_heading(doc, ns, title, base_level + 1)
+                for item in section.get('items') or []:
+                    if not isinstance(item, dict):
+                        continue
+                    self._add_section_item(
+                        doc, ns, item, base_level + 2, img_quality,
+                        fig_counter, image_errors, img_width,
+                    )
+
+            conclusion = record.get('conclusion', '').strip()
+            if conclusion:
+                self._add_heading(doc, ns, '结论与问题', base_level + 1)
+                for line in conclusion.split('\n'):
+                    if line.strip():
+                        self._add_body(doc, ns, line)
+            self._export_legacy_unassigned(
+                doc, ns, record, img_quality, fig_counter,
+                image_errors, base_level + 1, img_width,
+            )
+            return
+
         content = record.get('content', '').strip()
         if content:
-            self._add_h3(doc, ns, '试验内容')
+            self._add_heading(doc, ns, '试验内容', base_level + 1)
             for line in content.split('\n'):
                 self._add_body(doc, ns, line)
 
-        # 标准化有序试验步骤（每一步包含自己的数据与截图）
         steps = record.get('steps', [])
         if steps:
-            self._add_h3(doc, ns, '试验步骤')
-            img_width = self._IMG_WIDTH_MAP.get(img_quality, Inches(5.0))
+            self._add_heading(doc, ns, '试验步骤', base_level + 1)
             for i, step in enumerate(steps):
                 st = step.get('title', '').strip()
                 sd = step.get('desc', '').strip()
                 step_data = step.get('data', '').strip()
                 step_images = step.get('images', [])
-                if st or sd:
-                    self._add_step_item(doc, ns, i + 1, st, sd)
-                elif step_data or step_images:
-                    self._add_step_item(doc, ns, i + 1, '未命名步骤', '')
-
+                step_label = st if st else ('未命名步骤' if (sd or step_data or step_images) else '')
+                if step_label:
+                    self._add_heading(doc, ns, f'{i + 1}. {step_label}', base_level + 2)
+                    if sd:
+                        self._add_body(doc, ns, sd)
                 if step_data:
-                    self._add_h3(doc, ns, f'步骤{i + 1}数据记录')
                     for line in step_data.split('\n'):
                         if line.strip():
                             self._add_body(doc, ns, line)
-
                 if step_images:
-                    self._add_h3(doc, ns, f'步骤{i + 1}截图附件')
                     for img_item in step_images:
-                        if isinstance(img_item, str):
-                            img_path = img_item
-                            img_caption = ''
-                        elif isinstance(img_item, dict):
-                            img_path = img_item.get('path', '')
-                            img_caption = img_item.get('caption', '')
-                        else:
-                            continue
-                        try:
-                            safe_img_path = _safe_image_path(img_path, validate_image=True)
-                            doc.add_picture(safe_img_path, width=img_width)
-                            last_p = doc.paragraphs[-1]
-                            last_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                            fig_counter[0] += 1
-                            caption_text = (
-                                img_caption if img_caption else os.path.basename(safe_img_path)
-                            )
-                            self._add_image_caption(doc, ns, fig_counter[0], caption_text)
-                        except Exception as e:
-                            logger.warning('图片插入失败: %s', e)
-                            if image_errors is not None:
-                                image_errors.append(os.path.basename(str(img_path)) or str(img_path))
+                        self._embed_image(doc, ns, img_item, img_width, fig_counter, image_errors)
 
-        # 兼容旧版记录：旧数据可能仍保存在记录级 data/images
-        legacy_data = record.get('data', '').strip()
-        if legacy_data:
-            self._add_h3(doc, ns, '未归属步骤数据记录')
-            for line in legacy_data.split('\n'):
-                if line.strip():
-                    self._add_body(doc, ns, line)
+        self._export_legacy_unassigned(
+            doc, ns, record, img_quality, fig_counter,
+            image_errors, base_level + 1, img_width,
+        )
 
-        legacy_images = record.get('images', [])
-        if legacy_images:
-            self._add_h3(doc, ns, '未归属步骤截图附件')
-            img_width = self._IMG_WIDTH_MAP.get(img_quality, Inches(5.0))
-            for img_item in legacy_images:
-                if isinstance(img_item, str):
-                    img_path = img_item
-                    img_caption = ''
-                elif isinstance(img_item, dict):
-                    img_path = img_item.get('path', '')
-                    img_caption = img_item.get('caption', '')
-                else:
-                    continue
-                try:
-                    safe_img_path = _safe_image_path(img_path, validate_image=True)
-                    doc.add_picture(safe_img_path, width=img_width)
-                    last_p = doc.paragraphs[-1]
-                    last_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                    fig_counter[0] += 1
-                    caption_text = (
-                        img_caption if img_caption else os.path.basename(safe_img_path)
-                    )
-                    self._add_image_caption(doc, ns, fig_counter[0], caption_text)
-                except Exception as e:
-                    logger.warning('图片插入失败: %s', e)
-                    if image_errors is not None:
-                        image_errors.append(os.path.basename(str(img_path)) or str(img_path))
-
-        # 试验结论与问题汇总
         conclusion = record.get('conclusion', '').strip()
         if conclusion:
-            self._add_h3(doc, ns, '结论与问题')
+            self._add_heading(doc, ns, '结论与问题', base_level + 1)
             for line in conclusion.split('\n'):
                 if line.strip():
                     self._add_body(doc, ns, line)
+
+    def _add_section_item(self, doc, ns, item, heading_level, img_quality, fig_counter, image_errors, img_width):
+        """渲染 sections 单条。步骤标题进导航；正文/字段/图注不进。"""
+        item_type = item.get('type', 'text')
+        label = str(item.get('label') or '').strip()
+        time_cfg = item.get('time') or {}
+        time_value = ''
+        if isinstance(time_cfg, dict) and time_cfg.get('value'):
+            time_value = str(time_cfg['value'])
+
+        if item_type == 'step':
+            if label:
+                self._add_heading(doc, ns, label, heading_level)
+            if time_value:
+                self._add_field_info(doc, ns, time_cfg.get('label') or '时间', time_value)
+            desc = str(item.get('desc') or '').strip()
+            if desc:
+                self._add_body(doc, ns, desc)
+            for field in item.get('fields') or []:
+                if not isinstance(field, dict):
+                    continue
+                value = field.get('value')
+                if value is None or value == '':
+                    continue
+                text = str(value)
+                unit = field.get('unit') or ''
+                if unit:
+                    text = f'{text} {unit}'
+                self._add_field_info(doc, ns, field.get('label') or field.get('key') or '', text)
+                ftime = field.get('time') or {}
+                if isinstance(ftime, dict) and ftime.get('value'):
+                    self._add_field_info(doc, ns, str(ftime.get('label') or '') + '时刻', str(ftime['value']))
+            data = str(item.get('data') or '').strip()
+            if data:
+                for line in data.split('\n'):
+                    if line.strip():
+                        self._add_body(doc, ns, line)
+            for img_item in item.get('images') or []:
+                self._embed_image(doc, ns, img_item, img_width, fig_counter, image_errors)
+            return
+
+        if item_type == 'checklist':
+            if label:
+                self._add_heading(doc, ns, label, heading_level)
+            selected = item.get('value') or []
+            if isinstance(selected, list) and selected:
+                for opt in selected:
+                    self._add_body(doc, ns, f'☑ {opt}')
+            if time_value:
+                self._add_field_info(doc, ns, time_cfg.get('label') or '完成时间', time_value)
+            return
+
+        if item_type == 'images':
+            if label:
+                self._add_heading(doc, ns, label, heading_level)
+            for img_item in item.get('images') or []:
+                self._embed_image(doc, ns, img_item, img_width, fig_counter, image_errors)
+            return
+
+        if item_type == 'number':
+            if label:
+                value = item.get('value')
+                text = '' if value is None else f"{value} {item.get('unit') or ''}".strip()
+                self._add_field_info(doc, ns, label, text)
+            return
+
+        value = item.get('value')
+        if value is None:
+            value = ''
+        value_str = str(value)
+        if item_type == 'text' and item.get('multiline'):
+            if label and value_str.strip():
+                self._add_heading(doc, ns, label, heading_level)
+                for line in value_str.split('\n'):
+                    self._add_body(doc, ns, line)
+            elif value_str.strip():
+                for line in value_str.split('\n'):
+                    self._add_body(doc, ns, line)
+        else:
+            self._add_field_info(doc, ns, label, value_str)
+        if time_value:
+            self._add_field_info(doc, ns, time_cfg.get('label') or '时间', time_value)
+
+    def _embed_image(self, doc, ns, img_item, img_width, fig_counter, image_errors):
+        if isinstance(img_item, str):
+            img_path = img_item
+            img_caption = ''
+        elif isinstance(img_item, dict):
+            img_path = img_item.get('path', '')
+            img_caption = img_item.get('caption', '')
+        else:
+            return
+        try:
+            safe_img_path = _safe_image_path(img_path, validate_image=True)
+            doc.add_picture(safe_img_path, width=img_width)
+            last_p = doc.paragraphs[-1]
+            last_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            fig_counter[0] += 1
+            caption_text = (
+                img_caption if img_caption else os.path.basename(safe_img_path)
+            )
+            self._add_image_caption(doc, ns, fig_counter[0], caption_text)
+        except Exception as e:
+            logger.warning('图片插入失败: %s', e)
+            if image_errors is not None:
+                image_errors.append(os.path.basename(str(img_path)) or str(img_path))
+
+    def _export_legacy_unassigned(self, doc, ns, record, img_quality, fig_counter, image_errors, heading_level, img_width):
+        """记录级未归属 data/images 兼容节（有导航标题）。"""
+        legacy_data = str(record.get('data') or '').strip()
+        if legacy_data:
+            self._add_heading(doc, ns, '未归属步骤数据记录', heading_level)
+            for line in legacy_data.split('\n'):
+                if line.strip():
+                    self._add_body(doc, ns, line)
+        legacy_images = record.get('images') or []
+        if legacy_images:
+            self._add_heading(doc, ns, '未归属步骤截图附件', heading_level)
+            for img_item in legacy_images:
+                self._embed_image(doc, ns, img_item, img_width, fig_counter, image_errors)
+
     def _export_to_word(self, level='record', pid=None, tid=None, rid=None):
         """多级导出Word文档 - 重构版（全部调用命名样式，无零散硬编码）"""
         if Document is None:
@@ -501,17 +609,22 @@ class WordExportMixin:
                         if rec_idx > 0:
                             doc.add_page_break()
                         self._add_record_section(
-                            doc, ns, rec, rec_idx, img_quality, fig_counter, image_errors)
+                            doc, ns, rec, rec_idx, img_quality, fig_counter,
+                            image_errors, base_level=2,
+                        )
                         rec_idx += 1
             else:
                 if level == 'task':
                     task = self.projects[pid]['tasks'][tid]
                     self._add_h1(doc, ns, f'任务：{task.get("name") or tid}')
+                rec_base = 2 if level == 'task' else 1
                 for rec in recs_to_export.values():
                     if rec_idx > 0:
                         doc.add_page_break()
                     self._add_record_section(
-                        doc, ns, rec, rec_idx, img_quality, fig_counter, image_errors)
+                        doc, ns, rec, rec_idx, img_quality, fig_counter,
+                        image_errors, base_level=rec_base,
+                    )
                     rec_idx += 1
 
             # ---- 生成页眉（项目/任务名称，宋体小五中度灰居中） ----

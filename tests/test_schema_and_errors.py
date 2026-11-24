@@ -24,6 +24,7 @@ from radar_tool.input_limits import InputResourceError
 from radar_tool.logger import SafeFormatter
 from radar_tool.schemas import (
     SCHEMA_VERSION,
+    PROJECT_RECORD_SCHEMA_VERSION,
     CalibrationConfig,
     ProjectRecord,
     TruthReviewConfig,
@@ -134,8 +135,8 @@ def test_project_record_schema_validates_and_migrates_legacy_payload():
     migrated = migrate_schema(legacy, "project_record")
     validated = validate_schema(migrated, "project_record")
 
-    assert migrated["schema_version"] == SCHEMA_VERSION
-    assert validated["schema_version"] == SCHEMA_VERSION
+    assert migrated["schema_version"] == PROJECT_RECORD_SCHEMA_VERSION
+    assert validated["schema_version"] == PROJECT_RECORD_SCHEMA_VERSION
     assert legacy == original
     assert "schema_version" not in legacy
     assert validated["projects"]["project-1"]["tasks"]["task-1"][
@@ -214,7 +215,7 @@ def test_truth_review_schema_is_versioned_and_json_safe():
     [
         (
             "project_record",
-            {"schema_version": 2, "projects": {}},
+            {"schema_version": PROJECT_RECORD_SCHEMA_VERSION + 1, "projects": {}},
         ),
         (
             "calibration_config",

@@ -70,7 +70,7 @@ from .ui_theme import (
 from .error_ui import handle_ui_exception
 from .errors import ExportError, safe_exception_message
 from .logger import get_logger
-from .schemas import ProjectRecord, SCHEMA_VERSION, migrate_schema
+from .schemas import ProjectRecord, SCHEMA_VERSION, migrate_schema, PROJECT_RECORD_SCHEMA_VERSION
 from .runtime_paths import get_user_data_dir, get_resource_path
 
 logger = get_logger('exp_recorder')
@@ -80,7 +80,8 @@ os.makedirs(DATA_DIR, exist_ok=True)
 IMAGES_DIR = os.path.join(DATA_DIR, 'images')
 os.makedirs(IMAGES_DIR, exist_ok=True)
 
-EXPERIMENTS_SCHEMA_VERSION = SCHEMA_VERSION
+# 试验记录独立 schema 目标版本（模板体系 v2）
+EXPERIMENTS_SCHEMA_VERSION = PROJECT_RECORD_SCHEMA_VERSION
 EXPERIMENTS_SCHEMA_KEYS = {'schema_version', 'projects'}
 EXPERIMENT_ID_PATTERN = re.compile(r'[A-Za-z0-9_-]{1,128}')
 SUPPORTED_IMAGE_FORMATS = {'.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff', '.webp'}
@@ -93,6 +94,8 @@ MAX_JSON_FILE_SIZE = 10 * 1024 * 1024
 from . import experiment_images as _image_helpers
 from . import experiment_schema as _schema_helpers
 from . import experiment_storage as _storage_helpers
+from . import experiment_templates as _template_helpers
+from .experiment_form_builder import SectionsFormBuilder, bind_image_buttons
 
 def _reject_json_constant(value):
     return _storage_helpers._reject_json_constant(value)
@@ -214,6 +217,10 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         self._record_dirty = False
         self._data_load_blocked = False
         self._load_data()
+        try:
+            _template_helpers.seed_templates_if_missing(DATA_DIR)
+        except Exception as exc:  # 播种失败不阻断面板
+            logger.warning('模板播种失败: %s', type(exc).__name__)
         self._init_ui()
         logger.info('试验记录助手已创建')
 
@@ -223,20 +230,20 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
 
         # ===== 顶部工具栏 =====
         top_layout = QHBoxLayout()
-        lbl_title = QLabel('📋 试验记录助手')
+        lbl_title = QLabel('试验记录助手')
         lbl_title.setObjectName('pageTitle')
         top_layout.addWidget(lbl_title)
 
-        self.btn_new_project = QPushButton('📁 新建项目')
+        self.btn_new_project = QPushButton('新建项目')
         self.btn_new_project.clicked.connect(self._new_project)
         style_primary_button(self.btn_new_project)
         top_layout.addWidget(self.btn_new_project)
 
-        self.btn_new_task = QPushButton('📂 新建任务')
+        self.btn_new_task = QPushButton('新建任务')
         self.btn_new_task.clicked.connect(self._new_task)
         top_layout.addWidget(self.btn_new_task)
 
-        self.btn_new_record = QPushButton('📝 新建记录')
+        self.btn_new_record = QPushButton('新建记录')
         self.btn_new_record.clicked.connect(self._new_record)
         style_primary_button(self.btn_new_record)
         top_layout.addWidget(self.btn_new_record)
@@ -245,40 +252,53 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         self.lbl_save_status = QLabel('')
         set_text_tone(self.lbl_save_status, 'hint')
         top_layout.addWidget(self.lbl_save_status)
-        self.btn_save = QPushButton('💾 保存')
+        self.btn_save = QPushButton('保存')
         self.btn_save.clicked.connect(self._save_current_record)
         style_primary_button(self.btn_save)
         top_layout.addWidget(self.btn_save)
 
+        # 试验起止（D6 trial_time）
+        self.btn_trial_start = QPushButton('开始试验')
+        set_variant(self.btn_trial_start, 'secondary')
+        self.btn_trial_start.clicked.connect(lambda: self._stamp_trial_time('start'))
+        top_layout.addWidget(self.btn_trial_start)
+        self.btn_trial_end = QPushButton('结束试验')
+        set_variant(self.btn_trial_end, 'secondary')
+        self.btn_trial_end.clicked.connect(lambda: self._stamp_trial_time('end'))
+        top_layout.addWidget(self.btn_trial_end)
+        self.lbl_trial_time = QLabel('')
+        set_text_tone(self.lbl_trial_time, 'hint')
+        top_layout.addWidget(self.lbl_trial_time)
+
         # 导出菜单
-        self.btn_export_word = QPushButton('📤 导出 ▼')
+        self.btn_export_word = QPushButton('导出 ▼')
         self.btn_export_word.clicked.connect(self._show_export_menu)
         style_calc_button(self.btn_export_word)
         self.export_menu = QMenu(self)
-        act_export_record = QAction('📝 导出当前记录', self)
+        act_export_record = QAction('导出当前记录', self)
         act_export_record.triggered.connect(lambda: self._export_to_word('record'))
         self.export_menu.addAction(act_export_record)
-        act_export_task = QAction('📂 导出当前任务（含所有记录）', self)
+        act_export_task = QAction('导出当前任务（含所有记录）', self)
         act_export_task.triggered.connect(lambda: self._export_to_word('task'))
         self.export_menu.addAction(act_export_task)
-        act_export_project = QAction('📁 导出当前项目（含所有任务和记录）', self)
+        act_export_project = QAction('导出当前项目（含所有任务和记录）', self)
         act_export_project.triggered.connect(lambda: self._export_to_word('project'))
         self.export_menu.addAction(act_export_project)
         top_layout.addWidget(self.btn_export_word)
 
         # 树右键菜单
         self.tree_context_menu = QMenu(self)
-        act_export_rec = QAction('📝 导出此记录', self)
+        act_export_rec = QAction('导出此记录', self)
         act_export_rec.triggered.connect(lambda: self._export_tree_selected('record'))
         self.tree_context_menu.addAction(act_export_rec)
-        act_export_tsk = QAction('📂 导出此任务', self)
+        act_export_tsk = QAction('导出此任务', self)
         act_export_tsk.triggered.connect(lambda: self._export_tree_selected('task'))
         self.tree_context_menu.addAction(act_export_tsk)
-        act_export_prj = QAction('📁 导出此项目', self)
+        act_export_prj = QAction('导出此项目', self)
         act_export_prj.triggered.connect(lambda: self._export_tree_selected('project'))
         self.tree_context_menu.addAction(act_export_prj)
         self.tree_context_menu.addSeparator()
-        act_delete_tree = QAction('🗑️ 删除', self)
+        act_delete_tree = QAction('删除', self)
         act_delete_tree.triggered.connect(self._delete_selected)
         self.tree_context_menu.addAction(act_delete_tree)
         layout.addLayout(top_layout)
@@ -291,7 +311,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         left_layout = QVBoxLayout(left_widget)
         left_layout.setContentsMargins(0, 0, 0, 0)
 
-        left_layout.addWidget(QLabel('📁 项目结构'))
+        left_layout.addWidget(QLabel('项目结构'))
         self.tree_projects = QListWidget()
         self.tree_projects.setMinimumWidth(200)
         self.tree_projects.currentItemChanged.connect(self._on_tree_selection)
@@ -299,7 +319,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         self.tree_projects.customContextMenuRequested.connect(self._show_tree_context_menu)
         left_layout.addWidget(self.tree_projects, 1)
 
-        self.btn_delete_item = QPushButton('🗑️ 删除选中')
+        self.btn_delete_item = QPushButton('删除选中')
         self.btn_delete_item.clicked.connect(self._delete_selected)
         style_warning_button(self.btn_delete_item)
         left_layout.addWidget(self.btn_delete_item)
@@ -314,65 +334,46 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         # 页面切换
         self.stacked = QTabWidget()
 
-        # 欢迎页面 - 功能特色介绍
+        # 空状态页（SaaS 约定：一句说明 + 一个操作按钮；无欢迎语与功能墙）
         self.page_empty = QWidget()
         empty_layout = QVBoxLayout(self.page_empty)
-        empty_layout.setContentsMargins(30, 30, 30, 30)
+        empty_layout.setContentsMargins(24, 24, 24, 24)
+        empty_layout.addStretch(1)
 
-        # 标题区
-        title_lbl = QLabel('📋 试验记录助手')
-        title_lbl.setObjectName('pageTitle')
-        title_lbl.setAlignment(Qt.AlignCenter)
-        empty_layout.addWidget(title_lbl)
+        empty_card = QFrame()
+        empty_card.setObjectName('emptyState')
+        empty_card.setMaximumWidth(560)
+        card_layout = QVBoxLayout(empty_card)
+        card_layout.setContentsMargins(24, 24, 24, 24)
+        card_layout.setSpacing(8)
+        card_layout.setAlignment(Qt.AlignCenter)
 
-        sub_lbl = QLabel('告别Word排版 · 一键生成规范试验报告')
-        sub_lbl.setObjectName('pageSubtitle')
-        sub_lbl.setAlignment(Qt.AlignCenter)
-        empty_layout.addWidget(sub_lbl)
+        empty_title = QLabel('尚未选择记录')
+        empty_title.setObjectName('emptyTitle')
+        empty_title.setAlignment(Qt.AlignCenter)
+        card_layout.addWidget(empty_title)
 
-        # 核心功能卡片
-        features = [
-            ('📁 三级项目管理', '项目 → 任务 → 记录，结构化组织试验数据'),
-            ('📝 模板化记录', '暗室天线测试 / 外场雷达试验 / 系统联调 / 通用，填空式录入'),
-            ('🖼️ 截图管理', '支持多种图片格式，自定义图注说明，自动排序编号'),
-            ('📤 一键导出Word', '军工归档格式：标准封面 + 页眉页码 + 目录 + 图题注 + 尾注'),
-            ('⚙️ 导出设置', '封面 / 页码 / 自动目录 / 图片质量 / 水印 可自由配置'),
-            ('📂 数据持久化', '本地JSON存储，自动保存，重启不丢失'),
-            ('🔍 快速导航', '左侧树形结构，右键菜单支持导出/删除'),
-            ('🎯 工科规范', '宋体正文/黑体标题/1.5倍行距/首行缩进/纯黑灰配色'),
-        ]
+        empty_hint = QLabel('新建项目 / 任务 / 记录，或在左侧选择一条已有记录后在此编辑')
+        empty_hint.setObjectName('emptyHint')
+        empty_hint.setAlignment(Qt.AlignCenter)
+        empty_hint.setWordWrap(True)
+        card_layout.addWidget(empty_hint)
 
-        # 用表格布局展示功能卡片
-        from PyQt5.QtWidgets import QGridLayout
-        grid = QGridLayout()
-        grid.setSpacing(12)
-        for i, (icon_title, desc) in enumerate(features):
-            row, col = i // 2, i % 2
-            card = QFrame()
-            card.setObjectName('featureCard')
-            card_layout = QVBoxLayout(card)
-            card_layout.setContentsMargins(12, 10, 12, 10)
-            card_layout.setSpacing(4)
-            icon_lbl = QLabel(icon_title)
-            set_text_tone(icon_lbl, '')
-            card_layout.addWidget(icon_lbl)
-            desc_lbl = QLabel(desc)
-            set_text_tone(desc_lbl, 'muted')
-            desc_lbl.setWordWrap(True)
-            card_layout.addWidget(desc_lbl)
-            grid.addWidget(card, row, col)
+        card_layout.addSpacing(6)
+        btn_new_from_empty = QPushButton('新建项目')
+        set_variant(btn_new_from_empty, 'primary')
+        btn_new_from_empty.setFixedWidth(140)
+        btn_new_from_empty.setCursor(Qt.PointingHandCursor)
+        btn_new_from_empty.clicked.connect(self.btn_new_project.click)
+        card_layout.addWidget(btn_new_from_empty, 0, Qt.AlignHCenter)
 
-        empty_layout.addLayout(grid)
-
-        # 底部操作提示
-        empty_layout.addSpacing(20)
-        tip_lbl = QLabel('💡 点击左侧「📁 项目结构」→ 右键或顶部按钮新建项目/任务/记录')
-        tip_lbl.setObjectName('tipBar')
-        tip_lbl.setAlignment(Qt.AlignCenter)
-        empty_layout.addWidget(tip_lbl)
-
-        empty_layout.addStretch()
-        self.stacked.addTab(self.page_empty, '欢迎')
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(empty_card, 2)
+        row.addStretch(1)
+        empty_layout.addLayout(row)
+        empty_layout.addStretch(1)
+        self.stacked.addTab(self.page_empty, '未选择记录')
 
         # 记录编辑页
         self.page_edit = QScrollArea()
@@ -427,7 +428,14 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
 
         info_layout.addWidget(QLabel('模板选择:'), 1, 2)
         self.combo_template = QComboBox()
+        # 内置四选项 + 库内模板名（加载记录时再 _ensure_template_combo_value）
         self.combo_template.addItems(['暗室天线测试', '外场雷达试验', '系统联调测试', '通用试验记录'])
+        try:
+            for tpl in _template_helpers.list_active_templates(DATA_DIR):
+                if self.combo_template.findText(tpl['name']) < 0:
+                    self.combo_template.addItem(tpl['name'])
+        except Exception as exc:
+            logger.warning('加载模板下拉失败: %s', type(exc).__name__)
         self.combo_template.currentIndexChanged.connect(self._mark_record_dirty)
         info_layout.addWidget(self.combo_template, 1, 3)
 
@@ -449,12 +457,25 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         content_layout.addWidget(self.edit_content)
         self.edit_layout.addWidget(content_group)
 
-        # 试验步骤（循环添加）
+        # 模板章节区（M4：有 sections 时渲染；无则隐藏）
+        self.sections_group = QGroupBox('模板章节')
+        self.sections_layout = QVBoxLayout(self.sections_group)
+        self.sections_layout.setContentsMargins(6, 6, 6, 6)
+        self.sections_builder = SectionsFormBuilder(
+            self.sections_layout, on_dirty=self._mark_record_dirty
+        )
+        self.sections_hint = QLabel('当前记录未使用模板章节')
+        set_text_tone(self.sections_hint, 'hint')
+        self.sections_layout.addWidget(self.sections_hint)
+        self.edit_layout.addWidget(self.sections_group)
+        self.sections_group.setVisible(False)
+
+        # 试验步骤（循环添加）— 有 sections 时隐藏（由章节替代，保存时镜像 steps）
         self.steps_group = QGroupBox('试验步骤')
         self.steps_layout = QVBoxLayout(self.steps_group)
         self.step_widgets = []
         self._add_step()
-        btn_add_step = QPushButton('➕ 添加步骤')
+        btn_add_step = QPushButton('添加步骤')
         btn_add_step.clicked.connect(self._add_step)
         self.steps_layout.addWidget(btn_add_step)
         self.edit_layout.addWidget(self.steps_group)
@@ -582,7 +603,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
                     stored_note = '（源文件待保存时入库）'
                 stored_path = item_data.get('path', filepath)
                 basename = os.path.basename(stored_path)
-                display = f'🖼️ {basename}'
+                display = f'{basename}'
                 if caption:
                     display += f' → {caption}'
                 item = QListWidgetItem(display)
@@ -590,7 +611,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
                 item.setToolTip(f'{stored_path}\n图注: {caption if caption else "（无）"}{stored_note}')
                 sw['img_list'].addItem(item)
                 self._mark_record_dirty()
-                self.lbl_save_status.setText(f'🖼️ 已添加截图 {basename}')
+                self.lbl_save_status.setText(f'已添加截图 {basename}')
                 break
         else:
             QMessageBox.warning(self, '添加失败', '未找到对应试验步骤，请重新添加步骤后再试。')
@@ -606,7 +627,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
                 for item in items:
                     sw['img_list'].takeItem(sw['img_list'].row(item))
                 self._mark_record_dirty()
-                self.lbl_save_status.setText(f'🖼️ 已移除 {len(items)} 张截图')
+                self.lbl_save_status.setText(f'已移除 {len(items)} 张截图')
                 break
 
     def _renumber_steps(self):
@@ -627,7 +648,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         self.tree_projects.clear()
 
         for pid, proj in sorted(self.projects.items(), key=lambda x: x[1].get('name', '')):
-            proj_item = QListWidgetItem(f'📁 {proj.get("name", "未命名")}')
+            proj_item = QListWidgetItem(f'{proj.get("name", "未命名")}')
             proj_item.setData(Qt.UserRole, ('project', pid))
             font = proj_item.font()
             font.setBold(True)
@@ -635,12 +656,12 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
             self.tree_projects.addItem(proj_item)
 
             for tid, task in sorted(proj.get('tasks', {}).items(), key=lambda x: x[1].get('name', '')):
-                task_item = QListWidgetItem(f'  📂 {task.get("name", "未命名")}')
+                task_item = QListWidgetItem(f'  {task.get("name", "未命名")}')
                 task_item.setData(Qt.UserRole, ('task', pid, tid))
                 self.tree_projects.addItem(task_item)
 
                 for rid, rec in sorted(task.get('records', {}).items(), key=lambda x: x[1].get('title', '')):
-                    rec_item = QListWidgetItem(f'    📝 {rec.get("title", "未命名")}')
+                    rec_item = QListWidgetItem(f'    {rec.get("title", "未命名")}')
                     rec_item.setData(Qt.UserRole, ('record', pid, tid, rid))
                     self.tree_projects.addItem(rec_item)
 
@@ -726,7 +747,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         logger.info(f'新建任务: {name}')
 
     def _new_record(self):
-        """新建记录。ER-03: 先保存当前 dirty 记录，失败则中止。"""
+        """新建记录。ER-03: 先保存当前 dirty 记录；M7: 从模板创建（可空白）。"""
         # ER-03: 有 dirty 记录先保存
         if self._has_current_record() and getattr(self, '_record_dirty', False):
             if not self._save_current_record(quiet=False):
@@ -749,22 +770,40 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         validate_experiment_id(pid, '项目 ID')
         validate_experiment_id(tid, '任务 ID')
 
+        # M7：选模板（空白记录兜底）
+        picked = self._pick_template_for_new_record()
+        if picked is None:
+            return  # 取消
+
         title, ok = QInputDialog.getText(self, '新建记录', '记录标题:')
         if not ok or not title.strip():
             return
 
         rid = hashlib.md5((title + str(datetime.datetime.now())).encode()).hexdigest()[:8]
 
+        if picked == 'blank':
+            skeleton = _template_helpers.blank_record_skeleton()
+        else:
+            try:
+                skeleton = _template_helpers.instantiate_template(picked)
+            except Exception as exc:
+                logger.error('模板实例化失败: %s', type(exc).__name__)
+                QMessageBox.warning(self, '模板错误', f'模板实例化失败：\n{exc}')
+                return
+
         record = {
             'title': title,
-            'date': datetime.date.today().isoformat(),
-            'personnel': '',
-            'location': '',
-            'template': '通用试验记录',
-            'conditions': '',
-            'content': '',
-            'steps': [],
-            'conclusion': '',
+            'date': skeleton.get('date') or datetime.date.today().isoformat(),
+            'personnel': skeleton.get('personnel', ''),
+            'location': skeleton.get('location', ''),
+            'template': skeleton.get('template', '通用试验记录'),
+            'template_ref': skeleton.get('template_ref'),
+            'conditions': skeleton.get('conditions', ''),
+            'content': skeleton.get('content', ''),
+            'steps': skeleton.get('steps', []),
+            'sections': skeleton.get('sections'),
+            'trial_time': skeleton.get('trial_time'),
+            'conclusion': skeleton.get('conclusion', ''),
             'created': datetime.datetime.now().isoformat(),
         }
 
@@ -774,7 +813,62 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         self._save_data()
         self._refresh_tree()
         self._load_record(pid, tid, rid)
-        logger.info(f'新建记录: {title}')
+        logger.info(f'新建记录: {title} (template={record.get("template")})')
+
+    def _pick_template_for_new_record(self):
+        """返回 'blank' / 模板 dict / None（取消）。"""
+        templates = _template_helpers.list_active_templates(DATA_DIR)
+        if not templates:
+            reply = QMessageBox.question(
+                self, '新建记录',
+                '模板库为空（将使用空白记录）。\n是否继续？',
+                QMessageBox.Yes | QMessageBox.No,
+            )
+            return 'blank' if reply == QMessageBox.Yes else None
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle('从模板创建记录')
+        dlg.setMinimumWidth(420)
+        layout = QVBoxLayout(dlg)
+        hint = QLabel('选择试验模板（或创建空白记录）')
+        set_text_tone(hint, 'hint')
+        layout.addWidget(hint)
+
+        lst = QListWidget()
+        for tpl in templates:
+            badge = '内置' if tpl.get('builtin') else '自定义'
+            item = QListWidgetItem(f'{tpl["name"]}  ·  {tpl.get("category", "")}  ·  {badge}')
+            item.setData(Qt.UserRole, tpl)
+            lst.addItem(item)
+        if lst.count():
+            lst.setCurrentRow(0)
+        layout.addWidget(lst, 1)
+
+        buttons = QHBoxLayout()
+        blank_flag = {'v': False}
+
+        def _choose_blank():
+            blank_flag['v'] = True
+            dlg.accept()
+
+        btn_blank = QPushButton('空白记录')
+        btn_blank.clicked.connect(_choose_blank)
+        buttons.addWidget(btn_blank)
+        buttons.addStretch()
+        btn_box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        btn_box.accepted.connect(dlg.accept)
+        btn_box.rejected.connect(dlg.reject)
+        buttons.addWidget(btn_box)
+        layout.addLayout(buttons)
+
+        if dlg.exec_() != QDialog.Accepted:
+            return None
+        if blank_flag['v']:
+            return 'blank'
+        item = lst.currentItem()
+        if item is None:
+            return 'blank'
+        return item.data(Qt.UserRole)
 
     def _load_record(self, pid, tid, rid):
         """加载记录到编辑表单"""
@@ -797,12 +891,14 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
             self.edit_date.setDate(QDate.currentDate())
         self.edit_personnel.setText(rec.get('personnel', ''))
         self.edit_location.setText(rec.get('location', ''))
+        self._ensure_template_combo_value(rec.get('template', '通用试验记录'))
         idx = self.combo_template.findText(rec.get('template', '通用试验记录'))
         if idx >= 0:
             self.combo_template.setCurrentIndex(idx)
         self.edit_conditions.setText(rec.get('conditions', ''))
         self.edit_content.setText(rec.get('content', ''))
         self.edit_conclusion.setText(rec.get('conclusion', ''))
+        self._refresh_trial_time_label(rec.get('trial_time'))
 
         # 步骤（含步骤内数据记录和截图）
         for sw in self.step_widgets[:]:
@@ -810,7 +906,26 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
             sw['frame'].deleteLater()
         self.step_widgets = []
 
-        steps = rec.get('steps', [])
+        # 模板章节（M4）
+        sections = rec.get('sections')
+        if sections:
+            self.sections_hint.setVisible(False)
+            self.sections_builder.build(sections)
+            self.sections_group.setVisible(True)
+            bind_image_buttons(
+                self.sections_builder,
+                self._add_section_image,
+                self._remove_section_image,
+            )
+            self.steps_group.setVisible(False)
+            steps = []  # 步骤由章节承载
+        else:
+            self.sections_builder.clear()
+            self.sections_hint.setVisible(True)
+            self.sections_group.setVisible(False)
+            self.steps_group.setVisible(True)
+            steps = rec.get('steps', [])
+
         skipped_images = 0
         if steps:
             for s in steps:
@@ -836,20 +951,20 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
                             skipped_images += 1
                             logger.warning('记录 %s 图片加载失败: %s', rid, exc)
                             continue
-                        display = f'🖼️ {os.path.basename(ipath)}'
+                        display = f'{os.path.basename(ipath)}'
                         if icaption:
                             display += f' → {icaption}'
                         item = QListWidgetItem(display)
                         item.setData(Qt.UserRole, {'path': ipath, 'caption': icaption})
                         item.setToolTip(f'{ipath}\n图注: {icaption if icaption else "（无）"}')
                         sw['img_list'].addItem(item)
-        else:
+        elif not sections:
             self._add_step()
 
 
         self.stacked.setCurrentIndex(1)
         if skipped_images:
-            self.lbl_save_status.setText(f'⚠️ {skipped_images} 张图片加载失败（已跳过）')
+            self.lbl_save_status.setText(f'{skipped_images} 张图片加载失败（已跳过）')
             QMessageBox.warning(
                 self,
                 '图片加载失败',
@@ -905,23 +1020,39 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         rec['template'] = self.combo_template.currentText()
         rec['conditions'] = self.edit_conditions.text()
         rec['content'] = self.edit_content.toPlainText()
-        rec['steps'] = steps_data
+
+        # 模板章节：回收 + 镜像 steps（D2/D4）
+        if self.sections_group.isVisible() and rec.get('sections') is not None:
+            try:
+                sections_out = self.sections_builder.collect()
+            except Exception as exc:
+                logger.error('章节回收失败: %s', type(exc).__name__)
+                if not quiet:
+                    QMessageBox.warning(self, '保存失败', f'章节数据回收失败：{exc}')
+                return False
+            # 截图入库
+            dropped_images += self._normalize_section_images(sections_out)
+            rec['sections'] = sections_out
+            rec['steps'] = _template_helpers.mirror_steps_from_sections(sections_out)
+        else:
+            rec['steps'] = steps_data
+
         rec['conclusion'] = self.edit_conclusion.toPlainText()
         rec['updated'] = datetime.datetime.now().isoformat()
 
         ok, error = self._save_data()
         self._refresh_tree()
         if not ok:
-            # ER-01: 保存失败不写 ✅
-            self.lbl_save_status.setText(f'⚠️ 保存失败：{error}')
+            # ER-01: 保存失败不写 
+            self.lbl_save_status.setText(f'保存失败：{error}')
             set_text_tone(self.lbl_save_status, 'danger')
             if not quiet:
                 QMessageBox.warning(self, '保存失败', f'保存失败：{error}\n请检查数据目录权限后重试。')
             return False
         set_text_tone(self.lbl_save_status, '')
-        saved_note = '✅ 已保存 ' + datetime.datetime.now().strftime('%H:%M')
+        saved_note = '已保存 ' + datetime.datetime.now().strftime('%H:%M')
         if dropped_images:
-            saved_note += f'（⚠️ {dropped_images} 张截图入库失败）'
+            saved_note += f'（{dropped_images} 张截图入库失败）'
             logger.warning('保存记录时 %s 张截图入库失败', dropped_images)
             if not quiet:
                 QMessageBox.warning(
@@ -992,6 +1123,117 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
 
     def _has_current_record(self):
         return all([self.current_project_id, self.current_task_id, self.current_record_id])
+
+    # ==================== 模板 / 章节截图 / 试验时间（MVP） ====================
+
+    def _ensure_template_combo_value(self, name):
+        """保证当前模板名出现在下拉中（含库外旧标签）。"""
+        if not name:
+            return
+        if self.combo_template.findText(name) < 0:
+            self.combo_template.addItem(name)
+
+    def _refresh_trial_time_label(self, trial_time):
+        parts = []
+        if isinstance(trial_time, dict):
+            if trial_time.get('start'):
+                parts.append(f'开始 {trial_time["start"]}')
+            if trial_time.get('end'):
+                parts.append(f'结束 {trial_time["end"]}')
+        self.lbl_trial_time.setText(' · '.join(parts))
+
+    def _stamp_trial_time(self, which):
+        """记录级试验起止（D6）。"""
+        if not self._has_current_record():
+            QMessageBox.information(self, '提示', '请先选择一条记录')
+            return
+        try:
+            rec = self.projects[self.current_project_id]['tasks'][self.current_task_id]['records'][self.current_record_id]
+        except KeyError:
+            return
+        trial = rec.get('trial_time') or {'start': None, 'end': None}
+        stamp = datetime.datetime.now().isoformat(timespec='seconds')
+        if which == 'start':
+            trial['start'] = stamp
+        else:
+            trial['end'] = stamp
+        rec['trial_time'] = trial
+        self._refresh_trial_time_label(trial)
+        self._mark_record_dirty()
+        self.lbl_save_status.setText(f'已记录试验{("开始" if which == "start" else "结束")} {stamp}')
+
+    def _add_section_image(self, img_list):
+        """章节/步骤截图添加（零参闭包由 form_builder 调用）。"""
+        if img_list is None:
+            return
+        filepath, _ = QFileDialog.getOpenFileName(
+            self, '选择截图', '',
+            '图片文件 (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;所有文件 (*.*)')
+        if not filepath:
+            return
+        try:
+            _validate_source_image(filepath)
+        except Exception as exc:
+            logger.warning('截图校验失败: %s', safe_exception_message(exc))
+            QMessageBox.warning(self, '图片无法加载', f'所选图片不能使用：\n{exc}')
+            return
+        caption, ok = QInputDialog.getText(self, '添加截图', '图注说明（可选）:')
+        if not ok:
+            caption = ''
+        try:
+            item_data = self._normalize_image_item({'path': filepath, 'caption': caption})
+            if item_data is None:
+                item_data = {'path': filepath, 'caption': caption}
+        except Exception as exc:
+            logger.warning('截图入库失败: %s', safe_exception_message(exc))
+            item_data = {'path': filepath, 'caption': caption}
+        stored_path = item_data.get('path', filepath)
+        display = os.path.basename(stored_path)
+        if caption:
+            display += f' → {caption}'
+        item = QListWidgetItem(display)
+        item.setData(Qt.UserRole, item_data)
+        img_list.addItem(item)
+        self._mark_record_dirty()
+        self.lbl_save_status.setText(f'已添加截图 {os.path.basename(stored_path)}')
+
+    def _remove_section_image(self, img_list):
+        if img_list is None:
+            return
+        items = img_list.selectedItems()
+        if not items:
+            self.lbl_save_status.setText('未选中任何截图')
+            return
+        for item in items:
+            img_list.takeItem(img_list.row(item))
+        self._mark_record_dirty()
+        self.lbl_save_status.setText(f'已移除 {len(items)} 张截图')
+
+    def _normalize_section_images(self, sections):
+        """章节内截图统一入库；返回失败计数。"""
+        dropped = 0
+
+        def _walk_images(container):
+            nonlocal dropped
+            images = container.get('images')
+            if not isinstance(images, list):
+                return
+            out = []
+            for img in images:
+                normalized = self._normalize_image_item(img)
+                if normalized:
+                    out.append(normalized)
+                else:
+                    dropped += 1
+            container['images'] = out
+
+        for section in sections or []:
+            for item in section.get('items') or []:
+                _walk_images(item)
+                for field in item.get('fields') or []:
+                    if isinstance(field, dict):
+                        _walk_images(field)
+        return dropped
 
     def _mark_record_dirty(self, *args):
         if self._has_current_record():
@@ -1191,35 +1433,32 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         s.paragraph_format.space_before = S['cover_info_space_before']
         ExpRecorderPanel._set_font_rpr(s.element, S['cover_info_font'])
 
-        # Report_H1 一级标题
+        # Report_H1 一级标题（Heading1 + outlineLvl=0，D9 导航窗格）
         s = styles.add_style('Report_H1', 1)
-        s.font.name = S['h1_font']
-        s.font.size = S['h1_size']
-        s.font.bold = S['h1_bold']
-        s.font.color.rgb = S['h1_color']
-        s.paragraph_format.space_before = S['h1_space_before']
-        s.paragraph_format.space_after = S['h1_space_after']
-        ExpRecorderPanel._set_font_rpr(s.element, S['h1_font'])
+        _apply_heading_visual(s, S['h1_font'], S['h1_size'], S['h1_bold'], S['h1_color'],
+                              S['h1_space_before'], S['h1_space_after'])
+        _set_style_outline_level(s, 0)
+        _set_style_based_on(s, 'Heading1')
 
         # Report_H2 二级标题
         s = styles.add_style('Report_H2', 1)
-        s.font.name = S['h2_font']
-        s.font.size = S['h2_size']
-        s.font.bold = S['h2_bold']
-        s.font.color.rgb = S['h2_color']
-        s.paragraph_format.space_before = S['h2_space_before']
-        s.paragraph_format.space_after = S['h2_space_after']
-        ExpRecorderPanel._set_font_rpr(s.element, S['h2_font'])
+        _apply_heading_visual(s, S['h2_font'], S['h2_size'], S['h2_bold'], S['h2_color'],
+                              S['h2_space_before'], S['h2_space_after'])
+        _set_style_outline_level(s, 1)
+        _set_style_based_on(s, 'Heading2')
 
         # Report_H3 三级标题
         s = styles.add_style('Report_H3', 1)
-        s.font.name = S['h3_font']
-        s.font.size = S['h3_size']
-        s.font.bold = S['h3_bold']
-        s.font.color.rgb = S['h3_color']
-        s.paragraph_format.space_before = S['h3_space_before']
-        s.paragraph_format.space_after = S['h3_space_after']
-        ExpRecorderPanel._set_font_rpr(s.element, S['h3_font'])
+        _apply_heading_visual(s, S['h3_font'], S['h3_size'], S['h3_bold'], S['h3_color'],
+                              S['h3_space_before'], S['h3_space_after'])
+        _set_style_outline_level(s, 2)
+        _set_style_based_on(s, 'Heading3')
+
+        # Report_H4 四级标题（多记录导出步骤层，D9-A）
+        s = styles.add_style('Report_H4', 1)
+        _apply_heading_visual(s, S['h3_font'], Pt(11), True, S['h3_color'], Pt(6), Pt(4))
+        _set_style_outline_level(s, 3)
+        _set_style_based_on(s, 'Heading4')
 
         # Report_Body 正文通用
         s = styles.add_style('Report_Body', 1)
@@ -1264,6 +1503,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
             'Report_H1': 'Report_H1',
             'Report_H2': 'Report_H2',
             'Report_H3': 'Report_H3',
+            'Report_H4': 'Report_H4',
             'Report_Body': 'Report_Body',
             'Report_Field_Info': 'Report_Field_Info',
             'Report_Image_Caption': 'Report_Image_Caption',
@@ -1286,17 +1526,6 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         rFonts.set(qn('w:hAnsi'), 'Arial')
 
     # ---- 导出内容生成方法（全部调用命名样式，无零散硬编码） ----
-
-
-
-
-
-
-
-
-
-
-
 
     # ---- 导出辅助 ----
 
@@ -1425,7 +1654,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
             layout = QHBoxLayout(banner)
             layout.setContentsMargins(8, 4, 8, 4)
             backup_name = os.path.basename(quarantined_path) if quarantined_path else '(未能隔离)'
-            msg = QLabel(f'⚠️ 试验数据加载失败，原文件已备份为 `{backup_name}`，当前列表为空。')
+            msg = QLabel(f'试验数据加载失败，原文件已备份为 `{backup_name}`，当前列表为空。')
             set_text_tone(msg, 'danger')
             layout.addWidget(msg, 1)
             btn_dir = QPushButton('打开数据目录')
@@ -1449,3 +1678,53 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
                 return parent.statusBar()
             parent = parent.parent()
         return None
+
+
+# ---- Word 标题大纲辅助（模块级，供 _create_named_styles 调用） ----
+
+def _apply_heading_visual(style, font_name, size, bold, color, space_before, space_after):
+    """标题视觉（沿用 _REPORT_STYLES 字体规范）。"""
+    style.font.name = font_name
+    style.font.size = size
+    style.font.bold = bold
+    style.font.color.rgb = color
+    style.paragraph_format.space_before = space_before
+    style.paragraph_format.space_after = space_after
+    if qn is not None:
+        ExpRecorderPanel._set_font_rpr(style.element, font_name)
+
+
+def _set_style_outline_level(style, level: int):
+    """写入 w:outlineLvl，使 Word 导航窗格识别自定义标题样式（D9 硬需求）。"""
+    if qn is None or OxmlElement is None:
+        return
+    element = style.element
+    pPr = element.find(qn('w:pPr'))
+    if pPr is None:
+        pPr = OxmlElement('w:pPr')
+        rPr = element.find(qn('w:rPr'))
+        if rPr is not None:
+            rPr.addprevious(pPr)
+        else:
+            element.append(pPr)
+    outline = pPr.find(qn('w:outlineLvl'))
+    if outline is None:
+        outline = OxmlElement('w:outlineLvl')
+        pPr.insert(0, outline)
+    outline.set(qn('w:val'), str(int(level)))
+
+
+def _set_style_based_on(style, style_id: str):
+    """基于内置 Heading N，继承导航/目录行为。"""
+    if qn is None or OxmlElement is None:
+        return
+    element = style.element
+    for existing in element.findall(qn('w:basedOn')):
+        element.remove(existing)
+    based = OxmlElement('w:basedOn')
+    based.set(qn('w:val'), style_id)
+    name_el = element.find(qn('w:name'))
+    if name_el is not None:
+        name_el.addnext(based)
+    else:
+        element.insert(0, based)

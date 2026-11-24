@@ -12,6 +12,8 @@ from .errors import ValidationError
 
 
 SCHEMA_VERSION = 1
+#: 试验记录 project_record 独立目标版本（模板体系 v2：sections/template_ref）
+PROJECT_RECORD_SCHEMA_VERSION = 2
 SUPPORTED_SCHEMA_KINDS = (
     "project_record",
     "calibration_config",
@@ -116,6 +118,19 @@ class ProjectRecord:
                     record["images"], list
                 ):
                     raise ValidationError("记录 images 必须是数组")
+                if "sections" in record and record["sections"] is not None:
+                    if not isinstance(record["sections"], list):
+                        raise ValidationError("记录 sections 必须是数组")
+                if "template_ref" in record and record["template_ref"] is not None:
+                    if not isinstance(record["template_ref"], dict):
+                        raise ValidationError(
+                            "记录 template_ref 必须是对象或 null"
+                        )
+                if "trial_time" in record and record["trial_time"] is not None:
+                    if not isinstance(record["trial_time"], dict):
+                        raise ValidationError(
+                            "记录 trial_time 必须是对象或 null"
+                        )
                 _ensure_json_value(record, "试验记录")
                 normalized_records[normalized_record_id] = copy.deepcopy(record)
             if "name" in task and not isinstance(task["name"], str):
@@ -302,6 +317,14 @@ def _project_v0_to_v1(payload: dict) -> dict:
     return {"schema_version": 1, "projects": copy.deepcopy(payload)}
 
 
+def _project_v1_to_v2(payload: dict) -> dict:
+    """v1→v2：只增不删。记录可带 template_ref/sections/trial_time（可选）。"""
+    projects = payload.get("projects")
+    if not isinstance(projects, dict):
+        raise ValidationError("projects 必须是 JSON 对象")
+    return {"schema_version": 2, "projects": copy.deepcopy(projects)}
+
+
 def _calibration_v0_to_v1(payload: dict) -> dict:
     migrated = copy.deepcopy(payload)
     migrated.pop("version", None)
@@ -316,10 +339,18 @@ def _truth_review_v0_to_v1(payload: dict) -> dict:
 
 
 MIGRATIONS = {
-    "project_record": {0: _project_v0_to_v1},
+    "project_record": {0: _project_v0_to_v1, 1: _project_v1_to_v2},
     "calibration_config": {0: _calibration_v0_to_v1},
     "truth_review_config": {0: _truth_review_v0_to_v1},
 }
+
+
+def _kind_target_version(kind: str, target_version: int | None) -> int:
+    if target_version is not None:
+        return target_version
+    if kind == "project_record":
+        return PROJECT_RECORD_SCHEMA_VERSION
+    return SCHEMA_VERSION
 
 
 def _document_version(payload: dict, kind: str) -> int:
@@ -334,19 +365,20 @@ def _document_version(payload: dict, kind: str) -> int:
 
 
 def migrate_schema(
-    payload: dict, kind: str, target_version: int = SCHEMA_VERSION
+    payload: dict, kind: str, target_version: int | None = None
 ) -> dict:
     """按版本逐步迁移 JSON 文档，不修改调用方输入。"""
     if kind not in SUPPORTED_SCHEMA_KINDS:
         raise ValidationError(f"不支持的 Schema 类型: {kind}")
     document = _require_mapping(payload, f"{kind} 文档")
     version = _document_version(document, kind)
-    if version > target_version:
+    target = _kind_target_version(kind, target_version)
+    if version > target:
         raise ValidationError(
-            f"不支持的 schema_version: {version}（最高支持 {target_version}）"
+            f"不支持的 schema_version: {version}（最高支持 {target}）"
         )
     migrations = MIGRATIONS[kind]
-    while version < target_version:
+    while version < target:
         migrate = migrations.get(version)
         if migrate is None:
             raise ValidationError(
@@ -374,7 +406,10 @@ def validate_schema(payload: dict, kind: str) -> dict:
             normalized[project_id] = ProjectRecord.from_dict(
                 project_id, project
             ).to_dict()
-        return {"schema_version": SCHEMA_VERSION, "projects": normalized}
+        return {
+            "schema_version": PROJECT_RECORD_SCHEMA_VERSION,
+            "projects": normalized,
+        }
     if kind == "calibration_config":
         if set(document) != {"schema_version", "profiles"}:
             raise ValidationError("校正配置 Schema 字段不完整")
