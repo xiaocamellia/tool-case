@@ -1,4 +1,4 @@
-# 🛰️ 便携化工具箱 (Portable Radar Toolbox) V1.2.2
+# 🛰️ 便携化工具箱 (Portable Radar Toolbox) V2.0.0
 
 [![Python](https://img.shields.io/badge/Python-3.12%2B-blue)](https://www.python.org/)
 [![PyQt5](https://img.shields.io/badge/GUI-PyQt5-green)](https://www.riverbankcomputing.com/software/pyqt/)
@@ -27,7 +27,7 @@
 | 阵列设计助手 | 🔭 Array Design Assistant | 阵列方向图快速设计与评估 |
 | 指标计算器 | 🧮 Engineering Calculator | 天线、雷达、链路预算、测向等工程计算合集 |
 | 格式转换 | Format Conversion | TR 幅相参数 TXT/BIN 严格转换、回读与逐帧校验 |
-| 试验记录助手 | 📋 Experiment Recorder | 外场/暗室试验的结构化记录与 Word 报告导出 |
+| 试验记录助手 | 📋 Experiment Recorder | 可配置试验模板、章节化结构记录与 Word 报告导出（含导航大纲） |
 | 坐标系账本 | 🧭 Coordinate Ledger | 坐标系/变换账本管理、变换链查询、对比复核、误差预算与导出 |
 | 摸鱼游戏 | 🎮 Mini Games | 频谱2048、阵列贪吃蛇、信号源猎手、干扰源扫雷（默认隐藏，可在设置中开启） |
 
@@ -108,9 +108,11 @@
 
 - 项目管理：创建/编辑/删除试验项目
 - 结构化任务与记录管理
-- 试验步骤内可按需添加数据记录和截图附件，记录来源与步骤对应关系更清晰
-- 兼容未归属步骤的历史数据记录与截图附件
-- 一键导出为 Word (.docx) 格式试验报告，含步骤、数据表、截图、标题与格式排版
+- **可配置试验模板（V2.0.0）**：独立模板库 `templates.json`，内置「通用试验记录 / 挂飞试验记录」种子；新建记录可从模板实例化为章节快照，本批次可增删条目且不回写模板
+- **章节化填写表单**：按模板 sections 渲染文本/数值/选项/检查单/步骤/截图等条目
+- **灵活时间策略**：条目级 `manual` / `on_complete` 记时刻，记录级试验开始/结束
+- 试验步骤内可按需添加数据记录和截图附件；兼容未归属步骤的历史数据与截图
+- 一键导出 Word (.docx) 试验报告；标题带真实 Heading/`outlineLvl`，**导航窗格可按章节跳转（D9）**
 
 ### 9️⃣ 坐标系账本 | Coordinate Ledger
 
@@ -208,7 +210,13 @@ tool-case/
     ├── calc_panel.py             # 指标计算器合集模块
     ├── format_conversion.py      # TR 幅相 TXT/BIN 协议编解码与校验
     ├── format_conversion_panel.py # 格式转换操作界面
-    ├── exp_recorder.py           # 试验记录助手模块
+    ├── exp_recorder.py           # 试验记录助手模块（UI 壳）
+    ├── experiment_templates.py   # 试验模板库（templates.json 读写/种子/实例化）
+    ├── experiment_form_builder.py # 模板章节动态表单
+    ├── experiment_schema.py      # 试验记录 Schema 校验
+    ├── experiment_storage.py     # 试验 JSON 持久化与损坏隔离
+    ├── experiment_images.py      # 截图路径安全与魔数校验
+    ├── experiment_word_export.py # 试验 Word 报告导出（导航大纲）
     ├── coord_core/               # 坐标系账本核心（schema/变换/复核/导出）
     ├── coord_ledger_panel.py     # 坐标系账本界面
     ├── coord_ledger_cli.py       # 坐标系账本命令行
@@ -233,7 +241,7 @@ tool-case/
 └── var/                          # 运行时数据（自动生成、已忽略）
     ├── 日志/                      # 运行日志
     ├── 测向校正/                  # 校正参数库
-    └── 试验数据/                  # 试验记录数据
+    └── 试验数据/                  # 试验记录数据（experiments.json / templates.json / images）
 ```
 
 ---
@@ -315,6 +323,15 @@ python -m pip install --no-deps -r requirements-build.lock
 ---
 
 ## 📝 近期更新 | Recent Changes
+
+### 2026-11-25（V2.0.0）
+
+- **试验记录模板体系 MVP（新）**：独立模板库 `var/试验数据/templates.json`（读写/校验/损坏隔离与 `experiments.json` 同级）；内置种子「通用试验记录」「挂飞试验记录」首启播种；新建记录从模板**快照实例化**为 `sections`，本批次可增删改条目且默认不回写模板（可选另存策略见 decisions）。
+- **章节化填写表单**：`experiment_form_builder.py` 按模板章节渲染文本/数值/日期/选项/检查单/截图/步骤等字段；保存时镜像兼容 `steps`（一个版本周期）。
+- **灵活时间记录**：字段/步骤级 `manual`（记时刻）与 `on_complete`（完成打点），记录级「开始/结束试验」写入 `trial_time` 并出现在导出元数据行。
+- **Word 导航大纲（D9-A）**：`Report_H1..H4` 基于内置 Heading 并写入 `outlineLvl`；单记录 记录H1→章节H2→步骤H3，多记录 任务H1→记录H2→章节H3→步骤H4；正文/字段/图注不进导航；v1 旧记录导出同样可导航。
+- **Schema v2**：`experiments.json` 升至 `schema_version=2`（只增不删），`template_ref`/`sections`/`trial_time` 可选；旧 v1 数据自动迁移。
+- 决策与规划见 `docs/设计文档/试验记录模板体系-decisions.md` 与《试验记录助手模板体系规划》；模板编辑器/暗室种子等为 P1。
 
 ### 2026-11-16（V1.2.2）
 

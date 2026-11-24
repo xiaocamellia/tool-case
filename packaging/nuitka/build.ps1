@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$Python = "python",
-    [string]$Version = "1.2.2",
+    [string]$Version = "2.0.0",
     [string]$Jobs = "auto",
     [string]$CertificateThumbprint,
     [string]$CertificatePath,
