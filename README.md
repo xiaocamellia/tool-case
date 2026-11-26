@@ -27,6 +27,7 @@
 | 阵列设计助手 | 🔭 Array Design Assistant | 阵列方向图快速设计与评估 |
 | 指标计算器 | 🧮 Engineering Calculator | 天线、雷达、链路预算、测向等工程计算合集 |
 | 格式转换 | Format Conversion | TR 幅相参数 TXT/BIN 严格转换、回读与逐帧校验 |
+| 频谱分析 | Spectrum & Time-Frequency | 任意列 FFT、功率谱（Welch/周期图/Lomb-Scargle）、STFT 瀑布图、CWT 小波、自相关与周期性跳点诊断 |
 | 试验记录助手 | 📋 Experiment Recorder | 可配置试验模板、章节化结构记录与 Word 报告导出（含导航大纲） |
 | 坐标系账本 | 🧭 Coordinate Ledger | 坐标系/变换账本管理、变换链查询、对比复核、误差预算与导出 |
 | 摸鱼游戏 | 🎮 Mini Games | 频谱2048、阵列贪吃蛇、信号源猎手、干扰源扫雷（默认隐藏，可在设置中开启） |
@@ -210,6 +211,8 @@ tool-case/
     ├── calc_panel.py             # 指标计算器合集模块
     ├── format_conversion.py      # TR 幅相 TXT/BIN 协议编解码与校验
     ├── format_conversion_panel.py # 格式转换操作界面
+    ├── spectrum_core.py          # 频谱/时频分析计算核心
+    ├── spectrum_panel.py         # 频谱分析面板
     ├── exp_recorder.py           # 试验记录助手模块（UI 壳）
     ├── experiment_templates.py   # 试验模板库（templates.json 读写/种子/实例化）
     ├── experiment_form_builder.py # 模板章节动态表单
