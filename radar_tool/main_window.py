@@ -16,7 +16,9 @@ from PyQt5.QtCore import Qt
 from . import __version__
 from .background_tasks import TaskRegistry
 from .compare_analysis import CompareAnalysisMixin
-from .ui_theme import MAIN_STYLESHEET, apply_global_theme, repolish, set_variant
+from .ui_layout import ResponsiveSplitMixin, limit_input_widths, split_panes
+from .ui_theme import (MAIN_STYLESHEET, SIZES_PX, SPACING_PX,
+                      apply_font_roles, apply_global_theme, repolish, set_variant)
 from .logger import get_logger
 
 logger = get_logger('main_window')
@@ -31,7 +33,7 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
     #: 出现滚动箭头；短名 + 9pt + 8px 内边距为 942px，可完整显示。
     _TAB_NAMES_COMPACT = [
         '数据可视化', '真值复核', '测向仿真', '校正自动化', '阵列设计',
-        '指标计算', '格式转换', '试验记录', '坐标账本', '摸鱼游戏',
+        '指标计算', '格式转换', '频谱分析', '校验计算', '试验记录', '坐标账本', '摸鱼游戏',
     ]
     _COMPACT_WIDTH_THRESHOLD = 1280
 
@@ -49,15 +51,8 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
         ):
             signal.connect(self._on_background_task_event)
         self.setWindowTitle(f'便携化工具箱 V{__version__}')
-        # 显式最小尺寸防止子控件把窗口强制撑大（SaaS 改版：960×640 起）；
-        # 启动默认最大化以贴合屏幕，还原尺寸按屏幕比例预设，保证窗口模式下也足够宽敞
-        screen = QApplication.primaryScreen().availableGeometry()
-        self.setMinimumSize(960, 640)
-        self.resize(
-            max(1152, int(screen.width() * 0.88)),
-            max(720, int(screen.height() * 0.86)),
-        )
-        self.setWindowState(Qt.WindowMaximized)
+        self.setMinimumSize(1024, 640)
+        self.resize(1280, 800)
 
         self.compare_test_df = None
         self.compare_test_original_df = None
@@ -95,6 +90,7 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
 
         from .home_panel import HomePanel
         self.home_panel = HomePanel(self)
+        limit_input_widths(self.home_panel)
         self.home_panel.tool_opened.connect(self.open_tool)
         self._stack.addWidget(self.home_panel)          # 页 0：工具首页
 
@@ -107,8 +103,9 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
         self._workspace_bar = QFrame()
         self._workspace_bar.setObjectName('workspaceBar')
         bar_layout = QHBoxLayout(self._workspace_bar)
-        bar_layout.setContentsMargins(24, 8, 24, 8)
-        bar_layout.setSpacing(12)
+        bar_layout.setContentsMargins(SPACING_PX['sp6'], SPACING_PX['sp4'],
+                                     SPACING_PX['sp6'], SPACING_PX['sp4'])
+        bar_layout.setSpacing(SPACING_PX['sp5'])
         self._btn_back_home = QPushButton('← 首页')
         self._btn_back_home.setObjectName('backHomeBtn')
         self._btn_back_home.setCursor(Qt.PointingHandCursor)
@@ -134,6 +131,8 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
             self._create_array_designer_tab,
             self._create_calc_tab,
             self._create_format_conversion_tab,
+            self._create_spectrum_tab,
+            self._create_checksum_tab,
             self._create_recorder_tab,
             self._create_coord_ledger_tab,
         ]
@@ -145,6 +144,8 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
             '阵列设计助手',
             '指标计算器',
             '格式转换',
+            '频谱分析',
+            '校验计算',
             '试验记录助手',
             '坐标系账本',
         ]
@@ -167,6 +168,9 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
 
         self.feature_tabs.currentChanged.connect(self._on_tab_changed)
         ws_layout.addWidget(self.feature_tabs, 1)
+        # 产品反馈：顶部工具页签与页面大标题重复、项名字数风格不一——
+        # 取消二级菜单，工具切换走首页（open_tool 机制保留，仅隐藏页签条）。
+        self.feature_tabs.tabBar().hide()
 
         # 入栈：首页（默认显示）与工作区
         self._stack.addWidget(self._workspace)          # 页 1：页签工作区
@@ -199,6 +203,7 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
         self.version_label = QLabel(f'v{__version__}')
         self.version_label.setObjectName('statusVersion')
         self.statusBar().addPermanentWidget(self.version_label)
+        apply_font_roles(self)
 
     # ---- 页签栏响应式（V2 §4.1 宽度预算）----
     def _tab_label(self, index):
@@ -232,6 +237,20 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._update_tab_mode()
+        self._relayout_panels()
+
+    def _relayout_panels(self):
+        """窗口尺寸变化后统一重算各页的响应式 splitter。
+
+        各页面板通过 ``ResponsiveSplitMixin`` 提供 ``_apply_responsive_split()``，
+        这里统一驱动，避免每页各自挂钩 resizeEvent。
+        """
+        compare_splitter = getattr(self, 'compare_splitter', None)
+        if compare_splitter is not None:
+            split_panes(compare_splitter, weights=[3, 2], mins=[480, 420])
+        for panel in getattr(self, '_tab_panels', ()):
+            if isinstance(panel, ResponsiveSplitMixin):
+                panel._apply_responsive_split()
 
     def _lazy_create_or_get_panel(self, index):
         if self._tab_loaded[index]:
@@ -245,10 +264,13 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
             self._tab_failed[index] = True
             logger.error(f'页签加载失败: {self._tab_names[index]}: {exc}')
             error_page = self._build_error_page(index, exc)
+            apply_font_roles(error_page)
             self._tab_panels[index] = error_page
             return error_page
         self._tab_loaded[index] = True
         self._tab_failed[index] = False
+        limit_input_widths(panel)
+        apply_font_roles(panel)
         self._tab_panels[index] = panel
         logger.info(f'延迟加载: {self._tab_names[index]}')
         return panel
@@ -268,7 +290,7 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
         card = QFrame()
         card.setObjectName('card')
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(8)
 
         title = QLabel(f'「{self._tab_names[index]}」页面加载失败')
@@ -415,6 +437,14 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
     def _create_format_conversion_tab(self):
         from .format_conversion_panel import FormatConversionPanel
         return FormatConversionPanel(self)
+
+    def _create_spectrum_tab(self):
+        from .spectrum_panel import SpectrumPanel
+        return SpectrumPanel(self)
+
+    def _create_checksum_tab(self):
+        from .checksum_panel import ChecksumPanel
+        return ChecksumPanel(self)
 
     def _create_recorder_tab(self):
         from .exp_recorder import ExpRecorderPanel

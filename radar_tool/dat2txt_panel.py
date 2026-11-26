@@ -52,7 +52,9 @@ from .background_tasks import (
 )
 from .errors import safe_exception_message
 from .logger import get_logger
-from .ui_theme import set_button_icon, set_text_tone, set_variant, style_primary_button
+from .ui_theme import (set_button_icon, set_text_tone, set_variant,
+                     style_primary_button, SPACING_PX)
+from .ui_layout import sync_form_label_width
 
 logger = get_logger('dat2txt_panel')
 
@@ -147,7 +149,8 @@ class Dat2TxtPanel(QWidget):
     # ------------------------------------------------------------------ UI
     def _init_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 12, 16, 12)
+        root.setContentsMargins(SPACING_PX['sp6'], SPACING_PX['sp6'],
+                             SPACING_PX['sp6'], SPACING_PX['sp6'])
         root.setSpacing(8)
 
         heading = QHBoxLayout()
@@ -302,6 +305,7 @@ class Dat2TxtPanel(QWidget):
         self.txt_log.setMinimumHeight(120)
         log_layout.addWidget(self.txt_log)
         root.addWidget(log_group)
+        sync_form_label_width(self)
 
     # ----------------------------------------------------------- 列定义
     @property

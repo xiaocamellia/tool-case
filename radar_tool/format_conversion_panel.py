@@ -28,7 +28,8 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .ui_theme import set_text_tone, set_prop, set_variant  # V2 语义样式工具
+from .ui_theme import make_font, set_text_tone, set_prop, set_variant  # V2 语义样式工具
+from .ui_layout import ResponsiveSplitMixin, fill_tooltip, sync_form_label_width
 from .format_conversion import (
     FormatConversionCancelled,
     FormatConversionError,
@@ -109,7 +110,7 @@ class FormatConversionWorker(QObject):
             self.finished.emit(result)
 
 
-class FormatConversionPanel(QWidget):
+class FormatConversionPanel(QWidget, ResponsiveSplitMixin):
     """Convert and validate parameter files using explicit protocol profiles."""
 
     TXT_TO_BIN = 0
@@ -134,7 +135,7 @@ class FormatConversionPanel(QWidget):
 
     def _init_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 12, 16, 12)
+        root.setContentsMargins(16, 16, 16, 16)
         root.setSpacing(8)
 
         heading = QHBoxLayout()
@@ -160,9 +161,21 @@ class FormatConversionPanel(QWidget):
         splitter.addWidget(self._create_result_area())
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 2)
-        # 左侧控制区按需求宽度起步并参与分配，避免被右侧结果区挤占
-        splitter.setSizes([520, 1000])
+        self._splitter = splitter
         root.addWidget(splitter, 1)
+        sync_form_label_width(self)
+
+    def _responsive_splits(self):
+        return [(self._splitter, dict(weights=[1, 2], mins=[370, 420]))]
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._schedule_responsive_split()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_responsive_split()
+        sync_form_label_width(self)
 
     def _create_control_area(self):
         container = QWidget()
@@ -186,6 +199,7 @@ class FormatConversionPanel(QWidget):
 
         grid.addWidget(QLabel('输入:'), 1, 0)
         self.source_edit = QLineEdit()
+        self.source_edit.setProperty('pathInput', True)
         self.source_edit.setReadOnly(True)
         self.source_edit.setPlaceholderText('选择待转换文件')
         grid.addWidget(self.source_edit, 1, 1)
@@ -197,6 +211,7 @@ class FormatConversionPanel(QWidget):
 
         grid.addWidget(QLabel('输出:'), 2, 0)
         self.target_edit = QLineEdit()
+        self.target_edit.setProperty('pathInput', True)
         self.target_edit.setPlaceholderText('选择输出文件')
         self.target_edit.textChanged.connect(self._invalidate_preview)
         grid.addWidget(self.target_edit, 2, 1)
@@ -247,7 +262,7 @@ class FormatConversionPanel(QWidget):
 
         self.log_text = QTextEdit()
         self.log_text.setReadOnly(True)
-        self.log_text.setFont(QFont('Consolas', 9))
+        self.log_text.setFont(make_font('fs12', mono=True))
         self.log_text.setPlaceholderText('预检结果与转换状态')
         layout.addWidget(self.log_text, 1)
         return container
@@ -290,7 +305,8 @@ class FormatConversionPanel(QWidget):
         self.data_table.setAlternatingRowColors(True)
         self.data_table.verticalHeader().setVisible(False)
         data_header = self.data_table.horizontalHeader()
-        data_header.setSectionResizeMode(QHeaderView.Stretch)
+        data_header.setSectionResizeMode(QHeaderView.ResizeToContents)
+        data_header.setStretchLastSection(True)
         data_layout.addWidget(self.data_table)
         layout.addWidget(data_group, 2)
         return container
@@ -576,6 +592,8 @@ class FormatConversionPanel(QWidget):
                 item.setTextAlignment(Qt.AlignCenter)
                 self.data_table.setItem(row, column, item)
 
+        fill_tooltip(self.frame_table)
+        fill_tooltip(self.data_table)
         direction = 'TXT → BIN' if self.direction_combo.currentIndex() == 0 else 'BIN → TXT'
         self.log_text.setPlainText(
             f'转换方向: {direction}\n'

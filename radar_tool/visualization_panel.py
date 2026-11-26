@@ -15,10 +15,10 @@ from PyQt5.QtWidgets import (
     QPushButton, QFileDialog, QLabel, QSpinBox, QListWidget,
     QListWidgetItem, QGroupBox, QTextEdit,
     QCheckBox, QTabWidget, QComboBox, QLineEdit,
-    QMessageBox, QAbstractItemView, QStackedWidget, QTableView,
+    QMessageBox, QAbstractItemView, QScrollArea, QSizePolicy, QStackedWidget, QTableView,
     QDialog, QDialogButtonBox, QFormLayout,
 )
-from PyQt5.QtCore import QObject, Qt, QThread, pyqtSignal
+from PyQt5.QtCore import QObject, QPoint, QSize, Qt, QThread, pyqtSignal
 from PyQt5.QtGui import QFont, QColor
 
 from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
@@ -28,12 +28,18 @@ from .dat2txt_panel import Dat2TxtPanel
 from .models import DatasetRecord, PlotDataItem, PlotViewRecord
 from .plotting import (
     MatplotlibCanvas, ASPECT_PRESETS, EXPORT_WIDTH_PRESETS_CM, FIG_SIZE_PRESETS,
+    PLOT_LINKER,
     apply_figure_size, compact_series_label, default_export_basename,
-    resolve_figure_size, scaled_size_for_width, style_axes_legend,
+    export_figure, paper_style, resolve_figure_size, scaled_size_for_width,
+    style_axis_ticks, style_axes_legend, ui_style,
 )
 from .ui_theme import (
-    CHART_COLORS, TOKENS, set_button_icon, set_variant, style_primary_button,
+    CHART_COLORS, TOKENS, make_font, set_button_icon, set_variant, style_primary_button,
     style_warning_button,
+)
+from .ui_layout import (
+    ResponsiveSplitMixin, compact_nav_toolbar, hug_list_height,
+    label_nav_toolbar, set_elided_text,
 )
 from .error_ui import handle_ui_exception
 from .errors import ExportError, safe_exception_message
@@ -75,7 +81,7 @@ class SeriesTableModel(QAbstractTableModel):
         self._row_count = 0
 
     def set_series(self, columns):
-        """columns: [(表头, 一维数组), ...]"""
+        """columns: [(表头, 丢弃维数据?), ...]"""
         self.beginResetModel()
         self._columns = list(columns)
         self._row_count = max((len(values) for _h, values in self._columns), default=0)
@@ -175,13 +181,8 @@ class FigureExportWorker(QObject):
             if self._cancel_event.is_set():
                 raise RuntimeError('高清图导出已取消')
             self.progress.emit(10, '正在编码高清图')
-            self.figure.savefig(
-                self.filepath,
-                dpi=600,
-                bbox_inches='tight',
-                facecolor='white',
-                edgecolor='none',
-            )
+            from .plotting import export_figure
+            export_figure(self.figure, self.filepath, dpi=600, profile='paper')
             if self._cancel_event.is_set():
                 raise RuntimeError('高清图导出已取消')
             self.progress.emit(100, '高清图导出完成')
@@ -193,8 +194,41 @@ class FigureExportWorker(QObject):
                 self.failed.emit(safe_exception_message(exc))
 
 
-class VisualizationPanel(QWidget):
-    """数据可视化处理面板 — 独立的 QWidget 类"""
+class _StatsBox(QTextEdit):
+    """统计/空态文本框：高度随内容收缩（空态不占 150px 灰块），上限 150。
+
+    高度缓存 + ``documentSizeChanged`` 更新；**禁止在 sizeHint 里算
+    documentSize**——会触发文档重排并递归回布局（实测 show() 时踩堆）。
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._hint_h = 36
+        self.document().documentLayout().documentSizeChanged.connect(self._on_doc_size)
+
+    def _on_doc_size(self, size):
+        height = max(36, min(150, int(size.height()) + 12))
+        if height != self._hint_h:
+            self._hint_h = height
+            self.updateGeometry()
+
+    def setPlainText(self, text):
+        super().setPlainText(text)
+        self.updateGeometry()
+
+    def setText(self, text):
+        super().setText(text)
+        self.updateGeometry()
+
+    def sizeHint(self):
+        return QSize(220, self._hint_h)
+
+    def minimumSizeHint(self):
+        return QSize(120, 36)
+
+
+class VisualizationPanel(QWidget, ResponsiveSplitMixin):
+    """数据可视化处理面板（独立 QWidget）。"""
 
     def __init__(self, main_window):
         super().__init__(main_window)
@@ -228,6 +262,8 @@ class VisualizationPanel(QWidget):
         self._plot_tab_order = []
 
         self._init_ui()
+        # 多 Figure 联动：默认关；注册全部页签 canvas
+        PLOT_LINKER.clear()
         logger.info('可视化处理面板已创建')
 
     def _init_ui(self):
@@ -256,7 +292,7 @@ class VisualizationPanel(QWidget):
         splitter.setCollapsible(1, False)
         splitter.setStretchFactor(0, 2)
         splitter.setStretchFactor(1, 3)
-        splitter.setSizes([360, 1080])
+        self._splitter = splitter
         plot_layout.addWidget(splitter, 1)
 
         self.workspace_tabs.addTab(plot_page, '数据绘图')
@@ -265,6 +301,17 @@ class VisualizationPanel(QWidget):
         layout.addWidget(self.workspace_tabs)
 
         self._relax_minimum_widths()
+
+    def _responsive_splits(self):
+        return [(self._splitter, dict(weights=[2, 3], mins=[320, 420]))]
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._schedule_responsive_split()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_responsive_split()
 
     def _relax_minimum_widths(self):
         """把控件最小尺寸压到上限以下，窗口缩小时布局可压缩而不是整窗被撑大。
@@ -314,14 +361,14 @@ class VisualizationPanel(QWidget):
         self.btn_remove_dataset.setToolTip('从列表移除当前选中的数据集（不删除磁盘文件）')
         self.btn_remove_dataset.clicked.connect(self.remove_active_dataset)
         set_button_icon(self.btn_remove_dataset, 'delete')
-        set_variant(self.btn_remove_dataset, 'warning')
+        set_variant(self.btn_remove_dataset, 'danger')
         row1.addWidget(self.btn_remove_dataset)
 
         self.btn_clear_datasets = QPushButton('清空数据集')
         self.btn_clear_datasets.setToolTip('清空列表中的所有数据集（不删除磁盘文件）')
         self.btn_clear_datasets.clicked.connect(self.clear_all_datasets)
         set_button_icon(self.btn_clear_datasets, 'delete')
-        set_variant(self.btn_clear_datasets, 'warning')
+        set_variant(self.btn_clear_datasets, 'danger')
         row1.addWidget(self.btn_clear_datasets)
 
         _data_label = QLabel('数据文件')
@@ -366,7 +413,10 @@ class VisualizationPanel(QWidget):
         dataset_layout = QVBoxLayout(dataset_group)
 
         self.list_datasets = QListWidget()
-        self.list_datasets.setMinimumHeight(110)
+        self.list_datasets.setMinimumHeight(72)
+        if hasattr(self.list_datasets, 'setPlaceholderText'):
+            self.list_datasets.setPlaceholderText('加载数据集后在此选择')
+        hug_list_height(self.list_datasets)
         self.list_datasets.currentRowChanged.connect(self.on_dataset_selected)
         dataset_layout.addWidget(self.list_datasets)
 
@@ -405,7 +455,7 @@ class VisualizationPanel(QWidget):
         self.spin_end.valueChanged.connect(self.on_range_changed)
         range_row1.addWidget(self.spin_end)
 
-        range_row1.addWidget(QLabel('  总行数:'))
+        range_row1.addWidget(QLabel('  总行数'))
         self.lbl_total_rows = QLabel('0')
         range_row1.addWidget(self.lbl_total_rows)
         range_row1.addStretch()
@@ -421,8 +471,6 @@ class VisualizationPanel(QWidget):
         self.btn_refresh_plot.clicked.connect(self.redraw_current_range_plot)
         set_button_icon(self.btn_refresh_plot, 'refresh')
         set_variant(self.btn_refresh_plot, 'secondary')
-        range_row2.addStretch()
-
         range_row2.addWidget(self.btn_save_range)
         range_row2.addWidget(self.btn_refresh_plot)
         range_row2.addStretch()
@@ -500,7 +548,7 @@ class VisualizationPanel(QWidget):
         select_btn_layout.addStretch()
 
         # 绑定目标提示（曲线始终绑定到当前页签图，轻量标签不占整行）
-        self.lbl_plot_target = QLabel('绘制到：图1')
+        self.lbl_plot_target = QLabel('绘制到: 图1')
         self.lbl_plot_target.setObjectName('textMuted')
         self.lbl_plot_target.setToolTip('添加的曲线始终绑定到当前页签图')
         select_btn_layout.addWidget(self.lbl_plot_target)
@@ -508,6 +556,10 @@ class VisualizationPanel(QWidget):
 
         self.list_columns = QListWidget()
         self.list_columns.setSelectionMode(QAbstractItemView.MultiSelection)
+        self.list_columns.setMinimumHeight(72)
+        if hasattr(self.list_columns, 'setPlaceholderText'):
+            self.list_columns.setPlaceholderText('加载列名后显示可绘制的参数')
+        hug_list_height(self.list_columns)
         select_layout.addWidget(self.list_columns)
 
         layout.addWidget(select_group, 2)
@@ -517,7 +569,10 @@ class VisualizationPanel(QWidget):
         plotlist_layout = QVBoxLayout(plotlist_group)
 
         self.list_plot_items = QListWidget()
-        self.list_plot_items.setMinimumHeight(110)
+        self.list_plot_items.setMinimumHeight(72)
+        if hasattr(self.list_plot_items, 'setPlaceholderText'):
+            self.list_plot_items.setPlaceholderText('尚未添加绘图项')
+        hug_list_height(self.list_plot_items)
         plotlist_layout.addWidget(self.list_plot_items)
 
         btn_remove_layout = QHBoxLayout()
@@ -530,7 +585,7 @@ class VisualizationPanel(QWidget):
         self.btn_clear_all_plots = QPushButton('清空全部')
         self.btn_clear_all_plots.clicked.connect(self.clear_all_plot_items)
         set_button_icon(self.btn_clear_all_plots, 'clear')
-        set_variant(self.btn_clear_all_plots, 'warning')
+        set_variant(self.btn_clear_all_plots, 'danger')
         btn_remove_layout.addWidget(self.btn_clear_all_plots)
         btn_remove_layout.addStretch()
 
@@ -538,7 +593,13 @@ class VisualizationPanel(QWidget):
 
         layout.addWidget(plotlist_group, 1)
 
-        return widget
+        # 侧栏滚动：窗口纵向不足时滚动而非压叠（最小尺寸以下会互相覆盖绘制）。
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(widget)
+        return scroll
 
 
     def _create_right_panel(self):
@@ -617,11 +678,57 @@ class VisualizationPanel(QWidget):
 
         ctrl_row2.addStretch()
 
+        # ---- 子图布局 + 联动（方案 A · 步骤 ②③）----
+        ctrl_row3 = QHBoxLayout()
+        ctrl_row3.addWidget(QLabel('子图行:'))
+        self.spin_sub_rows = QSpinBox()
+        self.spin_sub_rows.setRange(1, 4)
+        self.spin_sub_rows.setValue(1)
+        self.spin_sub_rows.setToolTip('子图网格行数（1~4）')
+        self.spin_sub_rows.valueChanged.connect(self.on_subplot_layout_changed)
+        ctrl_row3.addWidget(self.spin_sub_rows)
+
+        ctrl_row3.addWidget(QLabel('列:'))
+        self.spin_sub_cols = QSpinBox()
+        self.spin_sub_cols.setRange(1, 4)
+        self.spin_sub_cols.setValue(1)
+        self.spin_sub_cols.setToolTip('子图网格列数（1~4）')
+        self.spin_sub_cols.valueChanged.connect(self.on_subplot_layout_changed)
+        ctrl_row3.addWidget(self.spin_sub_cols)
+
+        self.chk_sharex = QCheckBox('共享X')
+        self.chk_sharex.setToolTip('同一 Figure 内子图共享 X 轴（缩放联动）')
+        self.chk_sharex.toggled.connect(self.on_subplot_layout_changed)
+        ctrl_row3.addWidget(self.chk_sharex)
+
+        self.chk_sharey = QCheckBox('共享Y')
+        self.chk_sharey.setToolTip('同一 Figure 内子图共享 Y 轴')
+        self.chk_sharey.toggled.connect(self.on_subplot_layout_changed)
+        ctrl_row3.addWidget(self.chk_sharey)
+
+        self.chk_cross_link = QCheckBox('跨图联动')
+        self.chk_cross_link.setToolTip(
+            '开启后，各图页签（各 Figure）的缩放/平移范围同步；关闭则各图独立'
+        )
+        self.chk_cross_link.toggled.connect(self.on_cross_link_toggled)
+        ctrl_row3.addWidget(self.chk_cross_link)
+
+        ctrl_row3.addWidget(QLabel('分配:'))
+        self.combo_subplot_mode = QComboBox()
+        self.combo_subplot_mode.addItems(['轮转分配', '全部首格'])
+        self.combo_subplot_mode.setToolTip(
+            '轮转：曲线依次铺满子图；全部首格：多曲线叠在第一格（兼容旧行为）'
+        )
+        self.combo_subplot_mode.currentIndexChanged.connect(self.on_subplot_layout_changed)
+        ctrl_row3.addWidget(self.combo_subplot_mode)
+        ctrl_row3.addStretch()
+
         ctrl_outer.addLayout(ctrl_row1)
         ctrl_outer.addLayout(ctrl_row2)
+        ctrl_outer.addLayout(ctrl_row3)
         layout.addWidget(ctrl_group)
 
-        # 默认创建第1张图
+        # 默认创建 1 张图
         self._create_plot_view(name='图1', set_active=True)
         self._refresh_plot_target_indicator()
 
@@ -661,16 +768,18 @@ class VisualizationPanel(QWidget):
         view_id = self._plot_view_counter
         self._plot_view_counter += 1
         tab = QWidget()
-        tab.view_id = view_id  # VZ-01: 供 _on_plot_tab_moved 重建顺序用
+        tab.view_id = view_id  # VZ-01: 供 _on_plot_tab_moved 重建顺序
         tab_layout = QVBoxLayout(tab)
         canvas = MatplotlibCanvas(self)
-        toolbar = NavigationToolbar(canvas, self)
-        txt_stats = QTextEdit()
+        toolbar = label_nav_toolbar(compact_nav_toolbar(NavigationToolbar(canvas, self)))
+        txt_stats = _StatsBox()
         txt_stats.setMaximumHeight(150)
+        txt_stats.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
         txt_stats.setReadOnly(True)
-        txt_stats.setFont(QFont('Consolas', 9))
+        txt_stats.setFont(make_font('fs12', mono=True))
         txt_stats.setText('(无数据)')
         display_stack = QStackedWidget()
+        display_stack.setMinimumHeight(220)   # 图/表视图可读下限，防止被压成条状
         display_stack.addWidget(canvas)
         table_model = SeriesTableModel(self)
         table_view = QTableView()
@@ -678,11 +787,44 @@ class VisualizationPanel(QWidget):
         table_view.setEditTriggers(QAbstractItemView.NoEditTriggers)
         table_view.verticalHeader().setDefaultSectionSize(22)
         display_stack.addWidget(table_view)
+        # 坐标跟随提示：贴近鼠标（原导航栏右上角 (x,y) 小字认知成本高）
+        coord_label = QLabel(tab)
+        coord_label.setObjectName('tipBar')
+        coord_label.hide()
+        coord_label.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+        def _on_mouse_move(event):
+            if event.inaxes is None or event.xdata is None:
+                coord_label.hide()
+                return
+            coord_label.setText(f'({event.xdata:,.0f}, {event.ydata:,.2f})')
+            coord_label.adjustSize()
+            coord_label.move(canvas.mapTo(
+                tab, QPoint(int(event.x) + 14, int(canvas.height() - event.y) + 16)))
+            coord_label.raise_()
+            coord_label.show()
+
+        canvas.mpl_connect('motion_notify_event', _on_mouse_move)
+
         tab_layout.addWidget(toolbar)
         tab_layout.addWidget(display_stack, 1)
         tab_layout.addWidget(txt_stats)
         tab_index = self.plot_tabs.addTab(tab, name)
         self._plot_tab_order.append(view_id)
+        rows = getattr(self, 'spin_sub_rows', None)
+        cols = getattr(self, 'spin_sub_cols', None)
+        if rows is not None and cols is not None:
+            nrows, ncols = int(rows.value()), int(cols.value())
+        else:
+            nrows, ncols = 1, 1
+        sharex = bool(getattr(self, 'chk_sharex', None) and self.chk_sharex.isChecked())
+        sharey = bool(getattr(self, 'chk_sharey', None) and self.chk_sharey.isChecked())
+        if nrows * ncols > 1 or sharex or sharey:
+            canvas.setup_axes(nrows, ncols, sharex=sharex, sharey=sharey)
+        mode = 'auto'
+        combo_mode = getattr(self, 'combo_subplot_mode', None)
+        if combo_mode is not None:
+            mode = 'auto' if combo_mode.currentIndex() == 0 else 'all'
         self.plot_views[view_id] = PlotViewRecord(
             view_id=view_id,
             name=name,
@@ -693,7 +835,13 @@ class VisualizationPanel(QWidget):
             display_stack=display_stack,
             table_view=table_view,
             table_model=table_model,
+            subplot_rows=nrows,
+            subplot_cols=ncols,
+            sharex=sharex,
+            sharey=sharey,
+            subplot_mode=mode,
         )
+        PLOT_LINKER.register(canvas)
         if set_active:
             self.plot_tabs.setCurrentIndex(tab_index)
 
@@ -720,7 +868,7 @@ class VisualizationPanel(QWidget):
             return
         current_view_id = self._get_current_plot_view_id()
         view = self.plot_views.get(current_view_id) if current_view_id is not None else None
-        name = view.name if view is not None else '—'
+        name = view.name if view is not None else '图1'
         self.lbl_plot_target.setText(f'绘制到: {name}')
 
 
@@ -756,6 +904,36 @@ class VisualizationPanel(QWidget):
         view.canvas.draw()
         self.main_window.status_label.setText(f'图片尺寸: {preset} / 比例: {aspect}')
 
+    def on_subplot_layout_changed(self, *_args):
+        """子图行列 / 共享轴 / 分配方式变化 → 重建当前页网格并重绘。"""
+        view = self._get_current_plot_view()
+        if view is None:
+            return
+        rows = int(self.spin_sub_rows.value())
+        cols = int(self.spin_sub_cols.value())
+        sharex = bool(self.chk_sharex.isChecked())
+        sharey = bool(self.chk_sharey.isChecked())
+        mode = 'auto' if self.combo_subplot_mode.currentIndex() == 0 else 'all'
+        view.subplot_rows = rows
+        view.subplot_cols = cols
+        view.sharex = sharex
+        view.sharey = sharey
+        view.subplot_mode = mode
+        # 注销旧 axes 回调，重建后重新注册
+        PLOT_LINKER.unregister(view.canvas)
+        view.canvas.setup_axes(rows, cols, sharex=sharex, sharey=sharey)
+        PLOT_LINKER.register(view.canvas)
+        self.plot_data()
+        self.main_window.status_label.setText(
+            f'子图布局: {rows}×{cols} · 共享X={sharex} 共享Y={sharey}'
+        )
+
+    def on_cross_link_toggled(self, checked: bool):
+        PLOT_LINKER.set_enabled(bool(checked))
+        state = '开启' if checked else '关闭'
+        self.main_window.status_label.setText(f'跨图联动: {state}')
+        logger.info(f'用户操作: 跨图联动 {state}')
+
     def _update_table_view(self, view):
         """把当前图的绘图项数据刷新到表格模型（仅引用数组，不复制）。"""
         if view is None or view.table_model is None:
@@ -776,7 +954,7 @@ class VisualizationPanel(QWidget):
         self._refresh_plot_target_indicator()
         view = self.plot_views.get(view_id)
         if view is not None:
-            logger.info(f'用户操作: 新建绘图页 — {view.name}')
+            logger.info(f'用户操作: 新建绘图页（{view.name}）')
             self.main_window.status_label.setText(f'已新建绘图页: {view.name}')
 
 
@@ -797,6 +975,8 @@ class VisualizationPanel(QWidget):
         self.plot_tabs.blockSignals(False)
         self._plot_tab_order.pop(idx)
         self.plot_views.pop(view_id, None)
+        if view is not None and view.canvas is not None:
+            PLOT_LINKER.unregister(view.canvas)
 
         if self.plot_tabs.count() == 0:
             self._create_plot_view(name='图1', set_active=True)
@@ -805,7 +985,7 @@ class VisualizationPanel(QWidget):
 
         self._refresh_plot_target_indicator()
         self._update_plot_list()
-        logger.info(f'用户操作: 删除绘图页 — {view_name}')
+        logger.info(f'用户操作: 删除绘图页（{view_name}）')
         self.main_window.status_label.setText(f'已删除绘图页: {view_name}')
 
     # ==================== 文件加载 ====================
@@ -907,9 +1087,9 @@ class VisualizationPanel(QWidget):
             return
         try:
             col_names = DataLoader.load_column_names(filepath)
-            logger.info(f'用户操作: 加载列名文件 — {os.path.basename(filepath)} ({len(col_names)} 列)')
+            logger.info(f'用户操作: 加载列名文件：{os.path.basename(filepath)} ({len(col_names)} 列)')
         except Exception as e:
-            logger.error(f'列名文件加载失败: {filepath} — {safe_exception_message(e)}')
+            logger.error(f'列名文件加载失败: {filepath}：{safe_exception_message(e)}')
             handle_ui_exception(self, logger, '加载列名文件', e)
             return
 
@@ -930,7 +1110,7 @@ class VisualizationPanel(QWidget):
             active.original_df = renamed
             active.set_range(old_start, old_end)
             self.set_active_dataset(active.dataset_id)
-            logger.info(f'列名已应用到数据集: {active.label} → shape={active.df.shape}')
+            logger.info(f'列名已应用到数据集 {active.label}（shape={active.df.shape}）')
             self.main_window.status_label.setText(f'已为当前数据集加载列名文件: {os.path.basename(filepath)}')
         except Exception as e:
             logger.error(f'应用列名失败: {safe_exception_message(e)}')
@@ -1001,7 +1181,7 @@ class VisualizationPanel(QWidget):
         self.col_filepath = dataset.col_filepath
 
         n_rows, n_cols = dataset.df.shape
-        self.lbl_data_file.setText(dataset.label)
+        set_elided_text(self.lbl_data_file, dataset.label)
         self.lbl_total_rows.setText(str(n_rows))
 
         self.spin_start.blockSignals(True)
@@ -1059,7 +1239,7 @@ class VisualizationPanel(QWidget):
         dataset = self._get_active_dataset()
         if dataset is None:
             return
-        logger.info(f'用户操作: 重载数据集 — {dataset.label}')
+        logger.info(f'用户操作: 重载数据集（{dataset.label}）')
         try:
             old_start, old_end = dataset.get_slice_bounds()
             if dataset.col_filepath and os.path.isfile(dataset.col_filepath):
@@ -1094,7 +1274,7 @@ class VisualizationPanel(QWidget):
             '移除数据集',
             f'将移除数据集「{label}」：\n'
             f'  当前共 {n_datasets} 个数据集，本数据集含 {n_items} 个绘图项\n'
-            f'  移除后其所有绘图曲线将一并删除。\n\n确定移除？',
+            f'  移除后其所有绘图曲线将丢弃并删除。\n\n确定移除？',
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -1103,7 +1283,7 @@ class VisualizationPanel(QWidget):
 
         self.plot_items = [item for item in self.plot_items if item.dataset_id != dataset_id]
         self.datasets.pop(dataset_id, None)
-        logger.info(f'用户操作: 移除数据集 — "{label}" (id={dataset_id})')
+        logger.info(f'用户操作: 移除数据集（"{label}" (id={dataset_id})）')
 
         # VZ-03: 删除后遍历所有 plot view，剔除该 dataset 的曲线并重绘
         for view in self.plot_views.values():
@@ -1139,7 +1319,7 @@ class VisualizationPanel(QWidget):
                 view.txt_stats.clear()
                 view.canvas.axes.clear()
                 view.canvas.draw()
-            logger.info('数据集已全部清空 (移除最后一个数据集后)')
+            logger.info('数据集已全部清空 (移除最后一个数据集)')
 
         self._update_plot_list()
 
@@ -1236,8 +1416,8 @@ class VisualizationPanel(QWidget):
                 dataset.set_range(0, len(filtered_df))
                 self.set_active_dataset(dataset.dataset_id)
 
-                logger.info(f'用户操作: 数据过滤 — {dataset.label}, 列"{col_name}" 范围[{min_str or "不限"}, {max_str or "不限"}] 移除{n_removed}行, 保留{len(filtered_df)}行')
-                self.main_window.status_label.setText(f'过滤完成: {dataset.label} 移除 {n_removed} 行, 保留 {len(filtered_df)} 行')
+                logger.info(f'用户操作: 数据过滤：{dataset.label}, "{col_name}" 范围[{min_str or "不限"}, {max_str or "不限"}] 移除{n_removed}行 保留{len(filtered_df)}行')
+                self.main_window.status_label.setText(f'过滤完成: {dataset.label} 移除 {n_removed} 行 保留 {len(filtered_df)} 行')
         except Exception as e:
             logger.error(f'过滤失败: {safe_exception_message(e)}')
             handle_ui_exception(self, logger, '过滤数据', e)
@@ -1254,7 +1434,7 @@ class VisualizationPanel(QWidget):
             dataset.df = dataset.original_df
             dataset.set_range(old_start, old_end)
             self.set_active_dataset(dataset.dataset_id)
-            logger.info(f'用户操作: 清除过滤 — {dataset.label}')
+            logger.info(f'用户操作: 清除过滤：{dataset.label}')
             self.main_window.status_label.setText(f'已清除过滤: {dataset.label}')
         except Exception as e:
             logger.error(f'清除过滤失败: {safe_exception_message(e)}')
@@ -1268,7 +1448,7 @@ class VisualizationPanel(QWidget):
             return
         dataset.set_range(self.spin_start.value(), self.spin_end.value())
         self._refresh_dataset_list()
-        logger.info(f'用户操作: 保存范围预设 — {dataset.label} [{dataset.start}:{dataset.end}]')
+        logger.info(f'用户操作: 保存范围预设：{dataset.label} [{dataset.start}:{dataset.end}]')
         self.main_window.status_label.setText(
             f'已保存范围预设: {dataset.label} [{dataset.start}:{dataset.end if dataset.end > 0 else "end"}]'
         )
@@ -1282,7 +1462,7 @@ class VisualizationPanel(QWidget):
         dataset.set_range(self.spin_start.value(), self.spin_end.value())
         self._refresh_dataset_list()
         self.plot_data()
-        logger.info(f'用户操作: 按当前范围重绘 — {dataset.label}')
+        logger.info(f'用户操作: 按当前范围重绘（{dataset.label}）')
         self.main_window.status_label.setText(f'已按当前范围重绘对比图: {dataset.label}')
 
     # ==================== 列选择管理 ====================
@@ -1320,7 +1500,7 @@ class VisualizationPanel(QWidget):
             item for item in selected_items if item not in checked_items
         )
         if not candidate_items:
-            QMessageBox.information(self, '提示', '请先选择要绘制的参数列')
+            QMessageBox.information(self, '提示', '请先选择要绘制的参数。')
             return
 
         target_chart_id = self._get_current_plot_view_id()
@@ -1360,7 +1540,7 @@ class VisualizationPanel(QWidget):
         target_view = self.plot_views.get(target_chart_id)
         target_name = target_view.name if target_view is not None else f'图{target_chart_id}'
         self._update_plot_list()
-        logger.info(f'用户操作: 添加绘图项 — {added} 个参数 → {target_name} | {", ".join(col_names_added)}')
+        logger.info(f'用户操作: 添加绘图项（{added} 个参数到 {target_name} | {", ".join(col_names_added)}）')
         self.main_window.status_label.setText(f'已添加 {added} 个参数到 {target_name}')
 
 
@@ -1383,7 +1563,7 @@ class VisualizationPanel(QWidget):
             real_idx = self._current_plot_item_indices[selected]
             removed = self.plot_items.pop(real_idx)
             self._update_plot_list()
-            logger.info(f'用户操作: 移除绘图项 — "{removed.label}"')
+            logger.info(f'用户操作: 移除绘图项（"{removed.label}"）')
 
 
     def clear_all_plot_items(self):
@@ -1391,6 +1571,13 @@ class VisualizationPanel(QWidget):
         if current_view_id is None:
             return
         n = len([pi for pi in self.plot_items if pi.chart_id == current_view_id])
+        if n:
+            reply = QMessageBox.question(
+                self, '清空全部绘图项',
+                f'将清空当前图的 {n} 个绘图项并清空画布。\n\n确定清空？',
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if reply != QMessageBox.Yes:
+                return
         self.plot_items = [pi for pi in self.plot_items if pi.chart_id != current_view_id]
         self._update_plot_list()
         view = self._get_current_plot_view()
@@ -1398,7 +1585,7 @@ class VisualizationPanel(QWidget):
             view.canvas.axes.clear()
             view.canvas.draw()
             view.txt_stats.setText('(无数据)')
-        logger.info(f'用户操作: 清空当前图绘图项 ({n} 条)')
+        logger.info(f'用户操作: 清空当前图绘图项 ({n} 个)')
 
     # ==================== 绘图功能 ====================
 
@@ -1407,40 +1594,63 @@ class VisualizationPanel(QWidget):
         current_view = self._get_current_plot_view()
         if current_view is None:
             return
-        ax = current_view.canvas.axes
-        ax.clear()
+        # 按记录中的布局确保网格存在（sharex 等）
+        canvas = current_view.canvas
+        rows = max(1, int(getattr(current_view, 'subplot_rows', 1) or 1))
+        cols = max(1, int(getattr(current_view, 'subplot_cols', 1) or 1))
+        sharex = bool(getattr(current_view, 'sharex', False))
+        sharey = bool(getattr(current_view, 'sharey', False))
+        if (rows, cols, sharex, sharey) != canvas.layout_shape + canvas.share_flags:
+            PLOT_LINKER.unregister(canvas)
+            canvas.setup_axes(rows, cols, sharex=sharex, sharey=sharey)
+            PLOT_LINKER.register(canvas)
+        if not getattr(canvas, 'axes_list', None):
+            canvas.clear_all_axes()
+        else:
+            for a in canvas.axes_list:
+                a.clear()
         n_items = len([pi for pi in self.plot_items if pi.chart_id == current_view.view_id])
-        self._do_plot(ax, current_view)
+        self._do_plot(canvas.axes, current_view)
         self._update_table_view(current_view)
-        current_view.canvas.draw()
-        logger.info(f'用户操作: 绘制图表 — {current_view.name} ({n_items} 条曲线)')
-        self.main_window.status_label.setText(f'✅ 绘图完成: {current_view.name}')
+        canvas.draw()
+        logger.info(f'用户操作: 绘制图表：{current_view.name} ({n_items} 条曲线)')
+        self.main_window.status_label.setText(f'绘图完成: {current_view.name}')
 
 
     def plot_data_overlay(self):
         self.plot_data()
         current_view = self._get_current_plot_view()
         view_name = current_view.name if current_view is not None else '当前图'
-        self.main_window.status_label.setText(f'✅ 已按当前对比列表重新叠加绘制: {view_name}')
+        self.main_window.status_label.setText(f'已按当前对比列表重新叠加绘制: {view_name}')
 
 
     def _do_plot(self, ax, plot_view, overlay=False):
+        canvas = plot_view.canvas
+        axes_list = list(getattr(canvas, 'axes_list', None) or [ax])
         if not overlay:
-            ax.clear()
-
-        ax.set_facecolor('white')
+            for a in axes_list:
+                a.clear()
 
         stats_lines = []
         plot_items = [pi for pi in self.plot_items if pi.chart_id == plot_view.view_id]
+        mode = getattr(plot_view, 'subplot_mode', 'auto') or 'auto'
+        n_cells = max(1, len(axes_list))
 
-        for pi in plot_items:
+        for idx, pi in enumerate(plot_items):
             data = pi.get_data(self.datasets)
             if data is None or len(data) == 0:
                 continue
 
+            if mode == 'all':
+                target = axes_list[0]
+            else:
+                target = axes_list[idx % n_cells]
+
+            target.set_facecolor('white')
             x = np.arange(len(data))
-            ax.plot(x, data, color=pi.color, linestyle=pi.linestyle,
-                    linewidth=2.0, label=pi.label, antialiased=True)
+            # 线宽取 rc（UI / paper），颜色/线型来自绘图项
+            target.plot(x, data, color=pi.color, linestyle=pi.linestyle,
+                        label=pi.label, antialiased=True)
 
             if self.chk_show_stats.isChecked():
                 dataset = self.datasets.get(pi.dataset_id)
@@ -1458,26 +1668,29 @@ class VisualizationPanel(QWidget):
                     min_value = float(np.nanmin(stats))
                     max_value = float(np.nanmax(stats))
                     label = dataset.label if dataset is not None else pi.label
-                    s = (f"{pi.col_name}: μ={mean_value:.4f}, σ={std_value:.4f}, "
-                         f"min={min_value:.4f}, max={max_value:.4f}, N={len(stats)}")
+                    s = (f"{pi.col_name}：μ={mean_value:.2f}, σ={std_value:.2f}\n"
+                         f"     min={min_value:.2f}, max={max_value:.2f}, N={len(stats):,}")
                     stats_lines.append(f"{label} | " + s)
 
-        if self.chk_grid.isChecked():
-            ax.grid(True, linestyle='--', linewidth=0.7, alpha=0.28)
+        # 统一 chrome + 标题/轴标签（无手写字号）
+        for cell_i, a in enumerate(axes_list):
+            if self.chk_grid.isChecked():
+                a.grid(True)
+            a.margins(x=0.01)
+            # 每格图例：仅该格有曲线时
+            handles, _labels = a.get_legend_handles_labels()
+            if handles:
+                style_axes_legend(a)
+            style_axis_ticks(a)
+            a.set_xlabel('采样点(128ms/点)')
+            a.set_ylabel('数值')
+            if n_cells == 1:
+                a.set_title('雷达数据曲线')
+            else:
+                a.set_title(f'子图 {cell_i + 1}')
 
-        for spine in ax.spines.values():
-            spine.set_linewidth(0.8)
-            spine.set_color(TOKENS['n300'])
-
-        ax.tick_params(axis='both', which='major', labelsize=8.5, width=0.8,
-                       length=4, colors=TOKENS['n600'])
-        ax.margins(x=0.01)
-
-        if plot_items:
-            style_axes_legend(ax)
-        ax.set_xlabel('采样点 (128ms/点)', fontsize=11)
-        ax.set_ylabel('数值', fontsize=11)
-        ax.set_title('雷达数据曲线', fontsize=13, fontweight='bold')
+        # 为右侧外图例留白（否则图例溢出画布被裁）
+        canvas.figure.tight_layout(pad=1.2)
 
         if stats_lines:
             plot_view.txt_stats.setText('\n'.join(stats_lines))
@@ -1495,10 +1708,12 @@ class VisualizationPanel(QWidget):
         if has_items:
             self.plot_data()
         else:
-            current_view.canvas.axes.clear()
+            for a in (current_view.canvas.axes_list or [current_view.canvas.axes]):
+                if a is not None:
+                    a.clear()
             current_view.canvas.draw()
             current_view.txt_stats.setText('(无数据)')
-        logger.info(f'用户操作: 清除叠加 — {current_view.name}')
+        logger.info(f'用户操作: 清除叠加：{current_view.name}')
         self.main_window.status_label.setText('已重新绘制当前对比曲线')
 
 
@@ -1521,7 +1736,7 @@ class VisualizationPanel(QWidget):
 
         filepath, selected_filter = QFileDialog.getSaveFileName(
             self, '导出高清图', f'{default_name}.png',
-            'PNG 图片 (*.png);;PDF 矢量图 (*.pdf);;SVG 矢量图 (*.svg);;TIFF 图片 (*.tiff);;所有文件 (*.*)'
+            'PNG 图片 (*.png);;PDF 矢量图(*.pdf);;SVG 矢量图(*.svg);;TIFF 图片 (*.tiff);;所有文件 (*.*)'
         )
         if not filepath:
             logger.info('用户操作: 取消导出图片')
@@ -1562,8 +1777,11 @@ class VisualizationPanel(QWidget):
         export_task_name = f'高清图导出：{os.path.basename(filepath)}'
         ensure_task_can_start(self, export_task_name)
         self._export_task_name = export_task_name
+        # 导出前在 paper_style 下重绘（字号/线宽/图例 chrome 来自 PAPER_RC），
+        # 屏幕预览在导出线程结束后按 ui_style 恢复。
         try:
-            self._do_plot(current_view.canvas.axes, current_view)
+            with paper_style():
+                self._do_plot(current_view.canvas.axes, current_view)
         except (OSError, ValueError, TypeError) as exc:
             handle_ui_exception(
                 self,
@@ -1617,7 +1835,7 @@ class VisualizationPanel(QWidget):
         ):
             return
         logger.info(
-            '用户操作: 导出图片 — %s (格式: %s)',
+            '用户操作: 导出图片：%s (格式: %s)',
             os.path.basename(filepath),
             os.path.splitext(filepath)[1],
         )
@@ -1644,13 +1862,20 @@ class VisualizationPanel(QWidget):
 
     def _on_plot_export_thread_finished(self):
         restore_size = getattr(self, '_export_restore_figsize', None)
-        if restore_size is not None:
-            current_view = self._get_current_plot_view()
-            if current_view is not None:
-                current_view.canvas.figure.set_size_inches(restore_size, forward=True)
-                current_view.canvas.figure.tight_layout(pad=1.2)
-                current_view.canvas.draw()
-            self._export_restore_figsize = None
+        current_view = self._get_current_plot_view()
+        if restore_size is not None and current_view is not None:
+            current_view.canvas.figure.set_size_inches(restore_size, forward=True)
+            current_view.canvas.figure.tight_layout(pad=1.2)
+        self._export_restore_figsize = None
+        # 恢复屏幕预览的 UI style（paper 仅存在于导出瞬间）
+        if current_view is not None:
+            try:
+                with ui_style():
+                    self._do_plot(current_view.canvas.axes, current_view)
+                    current_view.canvas.figure.tight_layout(pad=1.2)
+                    current_view.canvas.draw()
+            except Exception:
+                logger.exception('导出后恢复 UI 预览失败')
         self._export_worker = None
         self._export_thread = None
         self.btn_export.setEnabled(True)
@@ -1663,5 +1888,6 @@ class VisualizationPanel(QWidget):
         current_view.canvas.axes.relim()
         current_view.canvas.axes.autoscale_view()
         current_view.canvas.draw()
-        logger.info(f'用户操作: 重置视图 — {current_view.name}')
+        logger.info(f'用户操作: 重置视图：{current_view.name}')
         self.main_window.status_label.setText('视图已重置')
+

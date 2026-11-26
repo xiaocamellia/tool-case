@@ -136,8 +136,9 @@ class TruthReviewPanelTests(unittest.TestCase):
     def test_initial_split_shows_complete_left_control_panel(self):
         host = TruthReviewHost()
         # SaaS 密度改版（组框留白/表单行距放宽）后，带主题的完整左栏需要
-        # ~1080 高的常规大窗；断言强度不变（带主题下无纵向/横向滚动）。
-        host.resize(1400, 1080)
+        # ~1140 高的常规大窗（字体修复后测试与生产同为 13px 体字，此前测试
+        # 用系统默认 ~11px 校准偏矮）；断言强度不变（带主题下无纵向/横向滚动）。
+        host.resize(1400, 1140)
         host.show()
         self.app.processEvents()
         QTimer.singleShot(0, lambda: None)

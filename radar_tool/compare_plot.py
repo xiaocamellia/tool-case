@@ -18,6 +18,7 @@ from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.figure import Figure
 from .ui_theme import CHART_COLORS  # V2 §3.4 图表色板
+from .ui_layout import fill_tooltip, fit_columns_to_content
 from .alignment import (
     apply_time_mapping, calculate_error_metrics, estimate_time_mapping,
     interpolate_at)
@@ -445,6 +446,8 @@ class ComparePlotMixin:
                 cell = QTableWidgetItem(text)
                 cell.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 self.table_cmp_metrics.setItem(row, column, cell)
+        # 布局重构：补单元格 tooltip（Qt 不会为省略文本自动生成）
+        fill_tooltip(self.table_cmp_metrics)
     def preview_compare_data(self):
         if self.compare_test_df is None and self.compare_truth_df is None:
             QMessageBox.information(self, '预览', '尚未加载数据')

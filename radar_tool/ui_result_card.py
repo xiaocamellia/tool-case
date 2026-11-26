@@ -25,7 +25,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .ui_theme import SIZES_PX, SPACING_PX, repolish
+from .ui_theme import SIZES_PX, SPACING_PX, apply_font_roles, repolish
 
 # ==========================================================================
 # 小工具
@@ -117,6 +117,7 @@ class Badge(QLabel):
         self.setAlignment(Qt.AlignCenter)
         self.setProperty('tone', tone)
         self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        apply_font_roles(self)
 
     def set_tone(self, tone='neutral'):
         self.setProperty('tone', tone)
@@ -138,8 +139,10 @@ class KpiCard(QFrame):
     def __init__(self, label='', unit=None, tone='neutral', hint=None, parent=None):
         super().__init__(parent)
         self.setObjectName('kpiCard')
+        # 布局重构：原先 setFixedHeight(76) 固定高，标签 + 数值 + 单位 + 说明
+        # 四层内容超出固定高时互相叠压（窄屏截图实证：KPI 卡内文字互压成横线穿字）。
+        # 改为最小高度，内容可撑开。
         self.setMinimumHeight(SIZES_PX['hKpi'])
-        self.setFixedHeight(SIZES_PX['hKpi'])
 
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -152,7 +155,8 @@ class KpiCard(QFrame):
         outer.addWidget(self.accent)
 
         body = QVBoxLayout()
-        body.setContentsMargins(14, 12, 14, 12)
+        body.setContentsMargins(SPACING_PX['sp5'], SPACING_PX['sp4'],
+                                SPACING_PX['sp5'], SPACING_PX['sp4'])
         body.setSpacing(SPACING_PX['sp1'])
 
         self.label = QLabel(label)
@@ -182,6 +186,7 @@ class KpiCard(QFrame):
         outer.addLayout(body, 1)
         self._label_text = label
         self._empty_prompt = hint or ''
+        apply_font_roles(self)
 
     # -- API ---------------------------------------------------------------
     def set_value(self, value, unit=None):
@@ -250,6 +255,7 @@ class PageHeader(QWidget):
         self._actions.setContentsMargins(0, 0, 0, 0)
         self._actions.setSpacing(SPACING_PX['sp4'])
         layout.addLayout(self._actions)
+        apply_font_roles(self)
 
     def set_title(self, text):
         self.title.setText(text)
@@ -276,7 +282,7 @@ class EmptyState(QFrame):
     def __init__(self, title='', hint='', parent=None):
         super().__init__(parent)
         self.setObjectName('emptyState')
-        self.setMinimumHeight(120)
+        self.setMinimumHeight(SIZES_PX['emptyStateH'])
         layout = QVBoxLayout(self)
         layout.setContentsMargins(SPACING_PX['sp6'], SPACING_PX['sp5'],
                                  SPACING_PX['sp6'], SPACING_PX['sp5'])
@@ -293,6 +299,7 @@ class EmptyState(QFrame):
         layout.addWidget(self.title)
         layout.addWidget(self.hint)
         layout.addStretch(1)
+        apply_font_roles(self)
 
     def set_text(self, title, hint=''):
         self.title.setText(title)
@@ -333,7 +340,8 @@ class ResultCard(QFrame):
         self._empty_prompt = '录入参数后自动计算'
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(SPACING_PX['sp6'], 14, SPACING_PX['sp6'], 14)
+        outer.setContentsMargins(SPACING_PX['sp6'], SPACING_PX['sp5'],
+                                SPACING_PX['sp6'], SPACING_PX['sp5'])
         outer.setSpacing(0)
 
         # ---- 结果头 ----
@@ -415,7 +423,7 @@ class ResultCard(QFrame):
         self.hint_bar.setObjectName('hintBar')
         self.hint_bar.setProperty('kind', 'info')
         hint_layout = QHBoxLayout(self.hint_bar)
-        hint_layout.setContentsMargins(10, SPACING_PX['sp3'], SPACING_PX['sp4'],
+        hint_layout.setContentsMargins(SPACING_PX['sp4'], SPACING_PX['sp3'], SPACING_PX['sp4'],
                                        SPACING_PX['sp3'])
         hint_layout.setSpacing(SPACING_PX['sp4'])
         self.hint_label = QLabel('')
@@ -446,6 +454,7 @@ class ResultCard(QFrame):
 
         self._detail_text = ''
         self.set_empty(self._empty_prompt)
+        apply_font_roles(self)
 
     # -- 内部 ---------------------------------------------------------------
     @staticmethod
@@ -479,13 +488,15 @@ class ResultCard(QFrame):
         value_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(key_label, 0)
         layout.addWidget(value_label, 1)
-        row.setMinimumHeight(24)
+        row.setMinimumHeight(SIZES_PX['rowTable'])
+        apply_font_roles(row)
         return row
 
     def _make_group(self, text):
         label = QLabel(text)
         label.setObjectName('paramGroup')
         label.setContentsMargins(SPACING_PX['sp1'], SPACING_PX['sp3'], 0, SPACING_PX['sp1'])
+        apply_font_roles(label)
         return label
 
     def _rebuild_params(self):

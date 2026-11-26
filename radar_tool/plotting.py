@@ -212,8 +212,30 @@ def default_export_basename(file_label, col_names):
     return name or 'plot'
 
 
-def style_axes_legend(ax, fontsize=None, loc='upper right'):
-    """统一图例样式，默认置于图内右上角。
+def style_axis_ticks(ax):
+    """主刻度可读性：稀疏化 + 大数 k 缩写（175000 → 175k）。
+
+    实测密集采样点轴默认刻度挤成一片、Y 轴只给 -2000/0/2000 三档
+    不利于密集波形读数。
+    """
+    from matplotlib.ticker import FuncFormatter, MaxNLocator
+
+    ax.xaxis.set_major_locator(MaxNLocator(nbins=8))
+    ax.yaxis.set_major_locator(MaxNLocator(nbins=7))
+
+    def _fmt(value, _pos):
+        if abs(value) >= 1000:
+            return f'{value / 1000:g}k'
+        return f'{value:g}'
+
+    ax.xaxis.set_major_formatter(FuncFormatter(_fmt))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _p: f'{v:g}'))
+
+
+def style_axes_legend(ax, fontsize=None, loc='center left'):
+    """统一图例样式。默认置于**图区右侧外**竖排：图内右上会压标题、图下方
+    会压 X 轴刻度（均实测复现），右侧外与任何轴/标题都不冲突；
+    显式传 ``loc`` 仍可回图内（如 ``'upper right'``）。
 
     ``fontsize=None`` 时跟随当前 rcParams（预览 UI / 导出 paper 各自的
     legend.fontsize），面板不再传字面字号。颜色来自 rc，不写字面色值。
@@ -224,12 +246,12 @@ def style_axes_legend(ax, fontsize=None, loc='upper right'):
     legend = ax.get_legend()
     if legend is not None:
         legend.remove()
-    kwargs = {'loc': loc}
+    kwargs = {'loc': loc, 'frameon': False}
+    if loc == 'center left':
+        kwargs['bbox_to_anchor'] = (1.02, 0.5)
+        kwargs['ncol'] = 1
     if fontsize is not None:
         kwargs['fontsize'] = fontsize
-    else:
-        # paper profile 带描边框；UI 预览保持无框（与全局 legend.frameon 一致）
-        pass
     legend = ax.legend(handles, labels, **kwargs)
     return legend
 
@@ -279,6 +301,12 @@ class MatplotlibCanvas(FigureCanvas):
         super().__init__(self.figure)
         self.setParent(parent)
         self.figure.tight_layout(pad=1.2)
+
+    def resizeEvent(self, event):
+        """画布尺寸变化后重排边距，避免刻度标签贴边被裁（实测顶格 "2.0" 显示为 ".0"）。"""
+        super().resizeEvent(event)
+        self.figure.tight_layout(pad=1.2)
+        self.draw_idle()
 
     @property
     def axes_list(self):

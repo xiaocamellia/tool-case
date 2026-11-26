@@ -63,7 +63,8 @@ try:
 except ModuleNotFoundError:
     pass
 
-from .ui_theme import set_text_tone, set_prop, set_variant  # V2 语义样式工具
+from .ui_theme import set_text_tone, set_prop, set_variant, SPACING_PX
+from .ui_layout import form_label, sync_form_label_width
 from .ui_theme import (
     set_button_icon, style_primary_button, style_warning_button, style_calc_button
 )
@@ -225,18 +226,29 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         logger.info('试验记录助手已创建')
 
     def _init_ui(self):
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 6, 6, 6)
+        layout = QVBoxLayout()
+        layout.setContentsMargins(SPACING_PX['sp4'], SPACING_PX['sp4'],
+                                  SPACING_PX['sp4'], SPACING_PX['sp4'])
+        layout.setSpacing(SPACING_PX['sp4'])
+        self.setLayout(layout)
 
         # ===== 顶部工具栏 =====
+        toolbar_layout = QVBoxLayout()
+        toolbar_layout.setContentsMargins(0, 0, 0, 0)
+        toolbar_layout.setSpacing(SPACING_PX['sp2'])
         top_layout = QHBoxLayout()
+        top_layout.setContentsMargins(0, 0, 0, 0)
+        top_layout.setSpacing(SPACING_PX['sp2'])
+        action_layout = QHBoxLayout()
+        action_layout.setContentsMargins(0, 0, 0, 0)
+        action_layout.setSpacing(SPACING_PX['sp2'])
         lbl_title = QLabel('试验记录助手')
         lbl_title.setObjectName('pageTitle')
         top_layout.addWidget(lbl_title)
 
         self.btn_new_project = QPushButton('新建项目')
         self.btn_new_project.clicked.connect(self._new_project)
-        style_primary_button(self.btn_new_project)
+        set_variant(self.btn_new_project, 'secondary')
         top_layout.addWidget(self.btn_new_project)
 
         self.btn_new_task = QPushButton('新建任务')
@@ -245,35 +257,35 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
 
         self.btn_new_record = QPushButton('新建记录')
         self.btn_new_record.clicked.connect(self._new_record)
-        style_primary_button(self.btn_new_record)
+        set_variant(self.btn_new_record, 'secondary')
         top_layout.addWidget(self.btn_new_record)
 
-        top_layout.addStretch()
+        top_layout.addStretch(1)
         self.lbl_save_status = QLabel('')
         set_text_tone(self.lbl_save_status, 'hint')
-        top_layout.addWidget(self.lbl_save_status)
+        action_layout.addWidget(self.lbl_save_status, 1)
         self.btn_save = QPushButton('保存')
         self.btn_save.clicked.connect(self._save_current_record)
         style_primary_button(self.btn_save)
-        top_layout.addWidget(self.btn_save)
+        action_layout.addWidget(self.btn_save)
 
         # 试验起止（D6 trial_time）
         self.btn_trial_start = QPushButton('开始试验')
         set_variant(self.btn_trial_start, 'secondary')
         self.btn_trial_start.clicked.connect(lambda: self._stamp_trial_time('start'))
-        top_layout.addWidget(self.btn_trial_start)
+        action_layout.addWidget(self.btn_trial_start)
         self.btn_trial_end = QPushButton('结束试验')
         set_variant(self.btn_trial_end, 'secondary')
         self.btn_trial_end.clicked.connect(lambda: self._stamp_trial_time('end'))
-        top_layout.addWidget(self.btn_trial_end)
+        action_layout.addWidget(self.btn_trial_end)
         self.lbl_trial_time = QLabel('')
         set_text_tone(self.lbl_trial_time, 'hint')
-        top_layout.addWidget(self.lbl_trial_time)
+        action_layout.addWidget(self.lbl_trial_time, 1)
 
         # 导出菜单
         self.btn_export_word = QPushButton('导出 ▼')
         self.btn_export_word.clicked.connect(self._show_export_menu)
-        style_calc_button(self.btn_export_word)
+        set_variant(self.btn_export_word, 'secondary')
         self.export_menu = QMenu(self)
         act_export_record = QAction('导出当前记录', self)
         act_export_record.triggered.connect(lambda: self._export_to_word('record'))
@@ -284,7 +296,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         act_export_project = QAction('导出当前项目（含所有任务和记录）', self)
         act_export_project.triggered.connect(lambda: self._export_to_word('project'))
         self.export_menu.addAction(act_export_project)
-        top_layout.addWidget(self.btn_export_word)
+        action_layout.addWidget(self.btn_export_word)
 
         # 树右键菜单
         self.tree_context_menu = QMenu(self)
@@ -301,7 +313,9 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         act_delete_tree = QAction('删除', self)
         act_delete_tree.triggered.connect(self._delete_selected)
         self.tree_context_menu.addAction(act_delete_tree)
-        layout.addLayout(top_layout)
+        toolbar_layout.addLayout(top_layout)
+        toolbar_layout.addLayout(action_layout)
+        layout.addLayout(toolbar_layout)
 
         # ===== 主分割器 =====
         splitter = QSplitter(Qt.Horizontal)
@@ -391,6 +405,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
 
         layout.addWidget(splitter, 1)
         self._refresh_tree()
+        sync_form_label_width(self)
 
     def _build_edit_form(self):
         """构建记录编辑表单"""
@@ -414,7 +429,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         self.edit_date.dateChanged.connect(self._mark_record_dirty)
         info_layout.addWidget(self.edit_date, 0, 1)
 
-        info_layout.addWidget(QLabel('试验人员:'), 0, 2)
+        info_layout.addWidget(form_label('试验人员:'), 0, 2)
         self.edit_personnel = QLineEdit()
         self.edit_personnel.setPlaceholderText('姓名1, 姓名2')
         self.edit_personnel.textChanged.connect(self._mark_record_dirty)
@@ -426,7 +441,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         self.edit_location.textChanged.connect(self._mark_record_dirty)
         info_layout.addWidget(self.edit_location, 1, 1)
 
-        info_layout.addWidget(QLabel('模板选择:'), 1, 2)
+        info_layout.addWidget(form_label('模板选择:'), 1, 2)
         self.combo_template = QComboBox()
         # 内置四选项 + 库内模板名（加载记录时再 _ensure_template_combo_value）
         self.combo_template.addItems(['暗室天线测试', '外场雷达试验', '系统联调测试', '通用试验记录'])

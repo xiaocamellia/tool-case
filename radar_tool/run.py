@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import sys
 import os
+import ctypes
 
 os.environ.setdefault('RADAR_TOOL_MAX_THREADS', '2')
 os.environ.setdefault('OMP_NUM_THREADS', '2')
@@ -29,15 +30,60 @@ os.environ['MPLCONFIGDIR'] = get_user_data_dir('.matplotlib_cache')
 os.environ.setdefault('QT_ENABLE_HIGHDPI_SCALING', '1')
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QFont, QIcon
+from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QApplication
 from radar_tool.error_ui import install_global_error_handler
 from radar_tool.logger import get_logger
 from radar_tool.main_window import MainWindow
 from radar_tool.app_config import MATPLOTLIB_RC_PARAMS
+from radar_tool.ui_theme import make_font
 
 QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
 QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
+# 显式分数倍缩放（PassThrough），避免版本差异回退到整数取整；
+# 字体清晰度由 make_font（整数像素 + hinting）保证，见 ui_theme。
+QApplication.setHighDpiScaleFactorRoundingPolicy(
+    Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+
+logger = get_logger('run')
+
+
+def _enable_windows_dpi_awareness():
+    if sys.platform != 'win32':
+        return
+
+    user32 = ctypes.windll.user32
+    try:
+        set_context = user32.SetProcessDpiAwarenessContext
+    except AttributeError:
+        set_context = None
+    if set_context is not None:
+        set_context.argtypes = [ctypes.c_void_p]
+        set_context.restype = ctypes.c_bool
+        if set_context(ctypes.c_void_p(-4)):
+            return
+
+    try:
+        shcore = ctypes.windll.shcore
+        set_awareness = shcore.SetProcessDpiAwareness
+        set_awareness.argtypes = [ctypes.c_int]
+        set_awareness.restype = ctypes.c_long
+        if set_awareness(2) == 0:
+            return
+
+        awareness = ctypes.c_int()
+        get_awareness = shcore.GetProcessDpiAwareness
+        get_awareness.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int)]
+        get_awareness.restype = ctypes.c_long
+        if get_awareness(None, ctypes.byref(awareness)) == 0 and awareness.value == 2:
+            return
+    except AttributeError:
+        pass
+
+    logger.warning('无法启用 Windows 每显示器 DPI 感知；将使用 Qt 高 DPI 缩放')
+
+
+_enable_windows_dpi_awareness()
 
 
 def configure_matplotlib():
@@ -59,17 +105,14 @@ def main():
     app = QApplication(sys.argv)
     install_global_error_handler(get_logger('global_error'))
     app.setStyle('Fusion')
-    # UI 基础字体：中西文同族（YaHei UI 含高质量西文字形），**整数像素**字号。
-    # pt 会按 DPI 换算出 13.33px 这类分数尺寸，高 DPI 下 hint 出软边（发虚）。
-    base_font = QFont('Microsoft YaHei UI')
-    base_font.setPixelSize(14)
-    app.setFont(base_font)
+    # 体字整数像素 + 竖直 hinting（高 DPI 下不发虚），字阶唯一落点见 ui_theme。
+    app.setFont(make_font('fs13'))
 
     window = MainWindow()
     icon_path = get_resource_path('image', 'rose.ico')
     window.setWindowIcon(QIcon(icon_path))
     app.setWindowIcon(QIcon(icon_path))
-    window.show()
+    window.showNormal()
     sys.exit(app.exec_())
 
 

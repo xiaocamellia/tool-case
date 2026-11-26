@@ -7,8 +7,7 @@
   ``MainWindow`` 切换到既有页签工作区，不绕过懒加载。
 * 所有颜色 / 字号 / 圆角取自 ``ui_theme.TOKENS``，组件内不写色值字面量
   （图标绘制走 TOKENS 的 QColor 转换，属代码取令牌，不是硬编码）。
-* 卡片 hover 显隐的收藏 / 更多按钮采用**绝对定位浮层**，不参与布局，
-  因此 hover 不改变卡片尺寸。
+* 卡片 hover 显隐的收藏 / 更多按钮位于卡片头部布局中，不改变卡片尺寸。
 * 最近使用与收藏持久化在 ``settings_store``（键：``home/recent_tools`` /
   ``home/favorites``，逗号分隔的工具 key）。
 """
@@ -25,7 +24,10 @@ from PyQt5.QtWidgets import (
 )
 
 from .settings_store import settings
-from .ui_theme import SIZES_PX, TOKENS, repolish, set_prop, screen_device_pixel_ratio
+from .ui_theme import (
+    SIZES_PX, SPACING_PX, TOKENS, apply_font_roles, repolish, set_prop,
+    screen_device_pixel_ratio,
+)
 
 # ==========================================================================
 # 工具注册表（描述文案按 README 模块表收敛，不出现版本/评分等无关信息）
@@ -36,6 +38,8 @@ TOOL_SPECS = {
     'viz':    ('数据可视化处理', '雷达挂飞数据加载、切片、多图绘制与高清导出', 'data',  'viz'),
     'truth':  ('数据真值复核',   'GPS 真值插值对齐与误差统计批次导出',       'data',  'truth'),
     'fmt':    ('格式转换',       'TR 幅相参数 TXT/BIN 严格转换与逐帧校验',   'data',  'fmt'),
+    'spectrum': ('频谱分析',     '任意列 FFT、功率谱、瀑布图与周期性跳点诊断', 'data',  'spectrum'),
+    'checksum': ('校验计算',    '多算法校验与多进制输入输出，方案可保存重算', 'calc', 'checksum'),
     'sim':    ('干涉仪测向仿真', '阵列构型配置与 DOA 估计算法性能仿真',       'sim',   'sim'),
     'array':  ('阵列设计助手',   '阵列构型搭建与方向图快速设计评估',          'sim',   'array'),
     'calib':  ('测向校正自动化', '标定数据导入、参数寻优与误差对比',          'calc',  'calib'),
@@ -154,6 +158,15 @@ def _draw_glyph(kind, painter, rect):
         painter.drawLine(QPointF(x + 0.9 * w, y + 0.68 * h), QPointF(x + 0.12 * w, y + 0.68 * h))
         painter.drawLine(QPointF(x + 0.26 * w, y + 0.54 * h), QPointF(x + 0.1 * w, y + 0.68 * h))
         painter.drawLine(QPointF(x + 0.26 * w, y + 0.82 * h), QPointF(x + 0.1 * w, y + 0.68 * h))
+    elif kind == 'checksum':             # 对勾校验
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(x + 0.08 * w, y + 0.08 * h, 0.84 * w, 0.84 * h), 3, 3)
+        painter.drawPath(path)
+        painter.drawPolyline([
+            QPointF(x + 0.2 * w, y + 0.52 * h),
+            QPointF(x + 0.42 * w, y + 0.74 * h),
+            QPointF(x + 0.8 * w, y + 0.28 * h),
+        ])
     elif kind == 'exp':                    # 文档
         path = QPainterPath()
         path.addRoundedRect(QRectF(x + 0.22 * w, y + 0.1 * h, 0.56 * w, 0.8 * h), 2, 2)
@@ -166,6 +179,12 @@ def _draw_glyph(kind, painter, rect):
         painter.drawLine(origin, QPointF(x + 0.9 * w, y + 0.76 * h))
         painter.drawLine(origin, QPointF(x + 0.24 * w, y + 0.12 * h))
         painter.drawLine(origin, QPointF(x + 0.72 * w, y + 0.24 * h))
+    elif kind == 'spectrum':               # 频谱柱
+        painter.drawLine(QPointF(x + 0.1 * w, y + 0.9 * h), QPointF(x + 0.92 * w, y + 0.9 * h))
+        painter.drawLine(QPointF(x + 0.1 * w, y + 0.9 * h), QPointF(x + 0.1 * w, y + 0.12 * h))
+        for cx, hh in ((0.28, 0.35), (0.44, 0.72), (0.60, 0.5), (0.76, 0.22)):
+            painter.drawLine(QPointF(x + cx * w, y + 0.9 * h),
+                             QPointF(x + cx * w, y + (0.9 - hh) * h))
     elif kind == 'game':                   # 播放三角
         path = QPainterPath()
         path.moveTo(pt(0.34, 0.24))
@@ -275,14 +294,16 @@ class ToolCard(QFrame):
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.PointingHandCursor)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.setFixedHeight(100)
+        self.setFixedHeight(SIZES_PX['homeCardH'])
 
-        layout = QVBoxLayout(self)
+        layout = QVBoxLayout()
         layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(8)
+        layout.setSpacing(SPACING_PX['sp4'])
+        self.setLayout(layout)
 
         head = QHBoxLayout()
-        head.setSpacing(8)
+        head.setContentsMargins(0, 0, 0, 0)
+        head.setSpacing(SPACING_PX['sp4'])
         icon = ToolIcon(glyph)
         head.addWidget(icon)
         name = QLabel(tab_name)
@@ -295,19 +316,19 @@ class ToolCard(QFrame):
         desc_label.set_elided_text(desc)
         layout.addWidget(desc_label)
 
-        # ---- hover 浮层：绝对定位，不进布局 ----
+        # ---- hover 操作按钮：纳入标题行，避免绝对坐标定位 ----
         self._actions = QFrame(self)
         self._actions.setObjectName('toolCardActions')
-        self._actions.setFixedSize(56, 24)
-        actions_layout = QHBoxLayout(self._actions)
-        actions_layout.setContentsMargins(2, 2, 2, 2)
-        actions_layout.setSpacing(2)
+        actions_layout = QHBoxLayout()
+        actions_layout.setContentsMargins(0, 0, 0, 0)
+        actions_layout.setSpacing(SPACING_PX['sp2'])
+        self._actions.setLayout(actions_layout)
 
         self._btn_fav = QToolButton(self._actions)
         self._btn_fav.setObjectName('cardIconButton')
         self._btn_fav.setCheckable(True)
         self._btn_fav.setChecked(favorite)
-        self._btn_fav.setFixedSize(24, 24)
+        self._btn_fav.setFixedSize(SIZES_PX['hSm'], SIZES_PX['hSm'])
         self._btn_fav.setToolTip('收藏' if not favorite else '取消收藏')
         self._fav_icon = self._make_star_icon(favorite)
         self._btn_fav.setIcon(self._fav_icon)
@@ -315,7 +336,7 @@ class ToolCard(QFrame):
 
         self._btn_more = QToolButton(self._actions)
         self._btn_more.setObjectName('cardIconButton')
-        self._btn_more.setFixedSize(24, 24)
+        self._btn_more.setFixedSize(SIZES_PX['hSm'], SIZES_PX['hSm'])
         self._btn_more.setPopupMode(QToolButton.InstantPopup)
         self._btn_more.setToolTip('更多操作')
         self._btn_more.setIcon(self._make_dots_icon())
@@ -326,8 +347,9 @@ class ToolCard(QFrame):
 
         actions_layout.addWidget(self._btn_fav)
         actions_layout.addWidget(self._btn_more)
+        head.addWidget(self._actions, 0, Qt.AlignRight | Qt.AlignVCenter)
         self._actions.hide()
-        self._reposition_actions()
+        apply_font_roles(self)
 
     # ---- 图标 ----
     def _make_star_icon(self, filled):
@@ -386,7 +408,6 @@ class ToolCard(QFrame):
     def enterEvent(self, event):
         super().enterEvent(event)
         self._actions.show()
-        self._reposition_actions()
 
     def leaveEvent(self, event):
         super().leaveEvent(event)
@@ -397,13 +418,6 @@ class ToolCard(QFrame):
         if self._actions.isVisible():
             if not self.rect().contains(self.mapFromGlobal(QCursor.pos())):
                 self._actions.hide()
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._reposition_actions()
-
-    def _reposition_actions(self):
-        self._actions.move(self.width() - self._actions.width() - 8, 8)
 
     # ---- 交互 ----
     def mousePressEvent(self, event):
@@ -485,7 +499,7 @@ class HomePanel(QWidget):
         # 顶部搜索栏（高 60px，搜索框 42px）
         top_bar = QFrame()
         top_bar.setObjectName('homeTopBar')
-        top_bar.setFixedHeight(60)
+        top_bar.setFixedHeight(SIZES_PX['recentChipH'])
         top_layout = QHBoxLayout(top_bar)
         top_layout.setContentsMargins(24, 0, 24, 0)
         top_layout.setSpacing(8)
@@ -545,7 +559,7 @@ class HomePanel(QWidget):
         scroll.setFrameShape(QFrame.NoFrame)
         self._content = QWidget()
         self._content_layout = QVBoxLayout(self._content)
-        self._content_layout.setContentsMargins(24, 20, 24, 24)
+        self._content_layout.setContentsMargins(24, 16, 24, 24)
         self._content_layout.setSpacing(0)
         scroll.setWidget(self._content)
         body.addWidget(scroll, 1)
@@ -586,7 +600,7 @@ class HomePanel(QWidget):
         # 空状态（搜索无结果）
         self._empty = QFrame()
         self._empty.setObjectName('emptyState')
-        self._empty.setFixedHeight(140)
+        self._empty.setFixedHeight(SIZES_PX['toolCardDescH'])
         empty_layout = QVBoxLayout(self._empty)
         empty_layout.setContentsMargins(16, 16, 16, 16)
         empty_layout.setSpacing(8)

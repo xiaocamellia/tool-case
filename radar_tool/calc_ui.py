@@ -11,7 +11,10 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, QTimer, QCoreApplication
 from PyQt5.QtGui import QFont, QColor
 from .ui_theme import set_button_icon, style_primary_button, style_warning_button, style_calc_button
-from .ui_theme import set_variant, SIZES_PX
+from .ui_theme import set_variant, SIZES_PX, SPACING_PX
+from .ui_layout import (
+    ResponsiveSplitMixin, sync_form_label_width, toggle_grid_row,
+)
 from .ui_result_card import PageHeader, ResultCard
 from .fmt import num, num_fixed, count, sci
 from .logger import get_logger
@@ -34,7 +37,7 @@ _UI_UNIT_TO_CALC = {'°C': '℃'}
 def _ui_unit_to_calc(text):
     return _UI_UNIT_TO_CALC.get(text, text)
 
-class CalcPanel(QWidget):
+class CalcPanel(QWidget, ResponsiveSplitMixin):
     """指标计算器合集主面板"""
 
     def __init__(self, parent=None):
@@ -44,8 +47,9 @@ class CalcPanel(QWidget):
 
     def _init_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(8)
+        layout.setContentsMargins(SPACING_PX['sp6'], SPACING_PX['sp6'],
+                                  SPACING_PX['sp6'], SPACING_PX['sp6'])
+        layout.setSpacing(SPACING_PX['sp4'])
 
         # 页头（V2 §4.2：每页仅 1 个标题区）
         header = PageHeader('指标计算器', '天线 / 雷达 / 链路 / 测向常用工程计算')
@@ -58,7 +62,7 @@ class CalcPanel(QWidget):
         nav_widget = QWidget()
         nav_layout = QVBoxLayout(nav_widget)
         nav_layout.setContentsMargins(0, 0, 0, 0)
-        nav_layout.setSpacing(6)
+        nav_layout.setSpacing(SPACING_PX['sp4'])
         nav_label = QLabel('计算器分类')
         nav_label.setObjectName('textMuted')
         nav_layout.addWidget(nav_label)
@@ -98,8 +102,19 @@ class CalcPanel(QWidget):
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 2)
         splitter.setChildrenCollapsible(False)
-        splitter.setSizes([300, 1400])
+        self._splitter = splitter
         layout.addWidget(splitter, 1)
+
+    def _responsive_splits(self):
+        return [(self._splitter, dict(weights=[1, 3], mins=[160, 462]))]
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._schedule_responsive_split()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_responsive_split()
 
     def _switch_calc(self, idx):
         if idx >= 0 and idx < self.stack.count():
@@ -123,8 +138,9 @@ class _BaseCalc(QWidget):
 
     def _build(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(8)
+        layout.setContentsMargins(SPACING_PX['sp6'], SPACING_PX['sp6'],
+                                  SPACING_PX['sp6'], SPACING_PX['sp6'])
+        layout.setSpacing(SPACING_PX['sp4'])
 
         # 标题（--fs-15 / --n-800）
         lbl = QLabel(self.title)
@@ -138,6 +154,8 @@ class _BaseCalc(QWidget):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         container = QWidget()
         self.main_layout = QVBoxLayout(container)
+        self.main_layout.setContentsMargins(0, 0, 0, 0)
+        self.main_layout.setSpacing(SPACING_PX['sp4'])
         self._build_inputs()
         scroll.setWidget(container)
         layout.addWidget(scroll, 1)
@@ -157,6 +175,19 @@ class _BaseCalc(QWidget):
     def _build_inputs(self):
         """子类重写此方法构建输入控件，使用 self.main_layout 添加内容"""
         pass
+
+    def _apply_form_alignment(self):
+        """统一本计算器内所有表单栅格的标签列宽与对齐基线。
+
+        布局重构：标签列此前被拉伸填满剩余横向空间（控件列有 320px 上限，
+        多余空间全被标签列吸收），导致不同子计算器的控件左缘在 394/448/500
+        三处漂移。此处按**可见标签实测宽度**取最大值后固定标签列宽。
+        """
+        sync_form_label_width(self)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_form_alignment()
 
     def set_formula(self, text):
         """设置当前显示的公式（去 emoji，公式用 `→` 不用 `->`）"""
@@ -200,12 +231,17 @@ class _UnitConverter(_BaseCalc):
 
     def _build_inputs(self):
         layout = QVBoxLayout()
-        layout.setSpacing(8)
+        layout.setSpacing(SPACING_PX['sp4'])
 
-        row0 = QHBoxLayout()
+        # 布局重构：原先 4 行各自 QHBox + setFixedWidth(96) 手工拼装，
+        # 与其余 6 个子计算器的 QGridLayout 体系不一致，标签列宽无法统一。
+        # 改为统一的 QGridLayout（第 0 列标签 / 第 1 列控件）。
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(SPACING_PX['sp4'])
+        grid.setVerticalSpacing(SPACING_PX['sp4'])
+
         type_label = QLabel('转换类型')
-        type_label.setFixedWidth(96)
-        row0.addWidget(type_label)
+        grid.addWidget(type_label, 0, 0)
         self.combo_type = QComboBox()
         self.combo_type.addItems([
             '频率 ↔ 波长', '功率 ↔ dBm', '角度 ↔ 弧度',
@@ -213,40 +249,29 @@ class _UnitConverter(_BaseCalc):
         ])
         self.combo_type.setMaximumWidth(320)
         self.combo_type.currentIndexChanged.connect(self._on_type_changed)
-        row0.addWidget(self.combo_type)
-        row0.addStretch(1)
-        layout.addLayout(row0)
+        grid.addWidget(self.combo_type, 0, 1)
 
-        row1 = QHBoxLayout()
         value_label = QLabel('输入值')
-        value_label.setFixedWidth(96)
-        row1.addWidget(value_label)
+        grid.addWidget(value_label, 1, 0)
         self.input_val = QLineEdit('10')
         self.input_val.setPlaceholderText('请输入数值…')
         self.input_val.setMaximumWidth(320)
-        row1.addWidget(self.input_val)
-        row1.addStretch(1)
-        layout.addLayout(row1)
+        grid.addWidget(self.input_val, 1, 1)
 
-        row2 = QHBoxLayout()
         from_label = QLabel('从')
-        from_label.setFixedWidth(96)
-        row2.addWidget(from_label)
+        grid.addWidget(from_label, 2, 0)
         self.combo_from = QComboBox()
         self.combo_from.setMaximumWidth(320)
-        row2.addWidget(self.combo_from)
-        row2.addStretch(1)
-        layout.addLayout(row2)
+        grid.addWidget(self.combo_from, 2, 1)
 
-        row3 = QHBoxLayout()
         to_label = QLabel('到')
-        to_label.setFixedWidth(96)
-        row3.addWidget(to_label)
+        grid.addWidget(to_label, 3, 0)
         self.combo_to = QComboBox()
         self.combo_to.setMaximumWidth(320)
-        row3.addWidget(self.combo_to)
-        row3.addStretch(1)
-        layout.addLayout(row3)
+        grid.addWidget(self.combo_to, 3, 1)
+
+        grid.setColumnStretch(1, 1)
+        layout.addLayout(grid)
 
         # 主转换按钮（每页唯一 primary 实心按钮）
         self.btn_calc = QPushButton('执行转换')
@@ -256,7 +281,7 @@ class _UnitConverter(_BaseCalc):
 
         # 辅助按钮行（secondary）
         quick_btn_layout = QHBoxLayout()
-        quick_btn_layout.setSpacing(8)
+        quick_btn_layout.setSpacing(SPACING_PX['sp4'])
         self.btn_clear = QPushButton('清空')
         set_variant(self.btn_clear, 'secondary')
         self.btn_clear.clicked.connect(self._clear_input)
@@ -343,8 +368,8 @@ class _AntennaGainCalc(_BaseCalc):
 
     def _build_inputs(self):
         layout = QGridLayout()
-        layout.setHorizontalSpacing(8)
-        layout.setVerticalSpacing(8)
+        layout.setHorizontalSpacing(SPACING_PX['sp4'])
+        layout.setVerticalSpacing(SPACING_PX['sp4'])
         for row, text in enumerate(('工作频率', '口径直径', '口径效率', '口径形状')):
             label = QLabel(text)
             label.setObjectName('textMuted')
@@ -441,8 +466,8 @@ class _RadarRangeCalc(_BaseCalc):
 
     def _build_inputs(self):
         layout = QGridLayout()
-        layout.setHorizontalSpacing(8)
-        layout.setVerticalSpacing(8)
+        layout.setHorizontalSpacing(SPACING_PX['sp4'])
+        layout.setVerticalSpacing(SPACING_PX['sp4'])
         params = [
             ('发射功率 (W)', 0, 'power', 100),
             ('发射增益 (dBi)', 1, 'gt', 30),
@@ -540,8 +565,8 @@ class _LinkBudgetCalc(_BaseCalc):
 
     def _build_inputs(self):
         layout = QGridLayout()
-        layout.setHorizontalSpacing(8)
-        layout.setVerticalSpacing(8)
+        layout.setHorizontalSpacing(SPACING_PX['sp4'])
+        layout.setVerticalSpacing(SPACING_PX['sp4'])
         params = [
             ('发射功率 (dBm)', 0, 'pt', 30),
             ('发射增益 (dBi)', 1, 'gt', 20),
@@ -652,8 +677,8 @@ class _DFAccuracyCalc(_BaseCalc):
 
     def _build_inputs(self):
         layout = QGridLayout()
-        layout.setHorizontalSpacing(8)
-        layout.setVerticalSpacing(8)
+        layout.setHorizontalSpacing(SPACING_PX['sp4'])
+        layout.setVerticalSpacing(SPACING_PX['sp4'])
         params = [
             ('基线长度 (λ)', 0, 'd', 0.5, 0.01, 1000, 1),
             ('阵元数', 1, 'N', 4, 2, 1000, 0),
@@ -786,6 +811,10 @@ class _ArrayParamCalc(_BaseCalc):
         layout.addWidget(self.ula_d_label, 2, 0)
         layout.addWidget(self.spin_d, 2, 1)
         layout.addWidget(self.combo_d_unit, 2, 2)
+        # 布局重构：记录动态行的控件与列号，供 toggle_grid_row 移出/移回布局
+        self._row_ula_d = [
+            (self.ula_d_label, 0), (self.spin_d, 1), (self.combo_d_unit, 2),
+        ]
 
         self.uca_radius_label = QLabel('UCA半径(λ)')
         self.spin_radius = QDoubleSpinBox()
@@ -793,6 +822,7 @@ class _ArrayParamCalc(_BaseCalc):
         self.spin_radius.setValue(2.0)
         layout.addWidget(self.uca_radius_label, 5, 0)
         layout.addWidget(self.spin_radius, 5, 1)
+        self._row_uca_radius = [(self.uca_radius_label, 0), (self.spin_radius, 1)]
 
         self.rect_rows_label = QLabel('行数')
         self.spin_rows = QSpinBox()
@@ -800,6 +830,7 @@ class _ArrayParamCalc(_BaseCalc):
         self.spin_rows.setValue(2)
         layout.addWidget(self.rect_rows_label, 6, 0)
         layout.addWidget(self.spin_rows, 6, 1)
+        self._row_rect_rows = [(self.rect_rows_label, 0), (self.spin_rows, 1)]
 
         self.rect_cols_label = QLabel('列数')
         self.spin_cols = QSpinBox()
@@ -807,6 +838,7 @@ class _ArrayParamCalc(_BaseCalc):
         self.spin_cols.setValue(4)
         layout.addWidget(self.rect_cols_label, 7, 0)
         layout.addWidget(self.spin_cols, 7, 1)
+        self._row_rect_cols = [(self.rect_cols_label, 0), (self.spin_cols, 1)]
 
         self.rect_dx_label = QLabel('X间距')
         self.spin_dx = QDoubleSpinBox()
@@ -814,6 +846,7 @@ class _ArrayParamCalc(_BaseCalc):
         self.spin_dx.setValue(0.5)
         layout.addWidget(self.rect_dx_label, 8, 0)
         layout.addWidget(self.spin_dx, 8, 1)
+        self._row_rect_dx = [(self.rect_dx_label, 0), (self.spin_dx, 1)]
 
         self.rect_dy_label = QLabel('Y间距')
         self.spin_dy = QDoubleSpinBox()
@@ -821,6 +854,7 @@ class _ArrayParamCalc(_BaseCalc):
         self.spin_dy.setValue(0.5)
         layout.addWidget(self.rect_dy_label, 9, 0)
         layout.addWidget(self.spin_dy, 9, 1)
+        self._row_rect_dy = [(self.rect_dy_label, 0), (self.spin_dy, 1)]
 
         layout.addWidget(QLabel('工作频率'), 3, 0)
         self.spin_freq_arr = QDoubleSpinBox()
@@ -843,6 +877,8 @@ class _ArrayParamCalc(_BaseCalc):
         style_calc_button(self.btn_calc)
         layout.addWidget(self.btn_calc, 10, 0, 1, 3)
 
+        # 布局重构：动态行显隐需要 grid 引用（toggle_grid_row 移出/移回布局）
+        self._form_grid = layout
         self._on_config_change()
         self.main_layout.addLayout(layout)
         self.main_layout.addStretch()
@@ -852,30 +888,19 @@ class _ArrayParamCalc(_BaseCalc):
         is_ula = config.startswith('均匀线阵')
         is_rect = config.startswith('矩形面阵')
         is_uca = config.startswith('均匀圆阵')
-        for widget in (
-            self.ula_d_label, self.spin_d, self.combo_d_unit,
-            self.uca_radius_label, self.spin_radius,
-            self.rect_rows_label, self.spin_rows,
-            self.rect_cols_label, self.spin_cols,
-            self.rect_dx_label, self.spin_dx,
-            self.rect_dy_label, self.spin_dy,
-        ):
-            widget.hide()
-        if is_ula:
-            for widget in (self.ula_d_label, self.spin_d, self.combo_d_unit):
-                widget.show()
-        elif is_rect:
-            for widget in (
-                self.rect_rows_label, self.spin_rows,
-                self.rect_cols_label, self.spin_cols,
-                self.rect_dx_label, self.spin_dx,
-                self.rect_dy_label, self.spin_dy,
-                self.combo_d_unit,  # CC-02: 矩形模式也显示单位框
-            ):
-                widget.show()
-        elif is_uca:
-            self.uca_radius_label.show()
-            self.spin_radius.show()
+        # 布局重构：原先用 hide()/show()，但 QLayout 仍会给隐藏 widget 分配
+        # 几何（实测隐藏标签仍占 640px 宽），把标签列撑开、控件左缘漂移。
+        # 改为 toggle_grid_row —— 真正移出/移回布局。
+        toggle_grid_row(self._form_grid, 2, is_ula, cells=self._row_ula_d)
+        toggle_grid_row(self._form_grid, 5, is_uca, cells=self._row_uca_radius)
+        toggle_grid_row(self._form_grid, 6, is_rect, cells=self._row_rect_rows)
+        toggle_grid_row(self._form_grid, 7, is_rect, cells=self._row_rect_cols)
+        toggle_grid_row(self._form_grid, 8, is_rect, cells=self._row_rect_dx)
+        toggle_grid_row(self._form_grid, 9, is_rect, cells=self._row_rect_dy)
+        # 矩形模式额外显示单位框（CC-02）
+        self.combo_d_unit.setVisible(is_rect)
+        # 标签列宽按**可见标签**确定，构型切换会改变可见标签集合
+        self._apply_form_alignment()
 
     def _spacing_lam(self, value):
         if self.combo_d_unit.currentText() == 'λ':
@@ -965,8 +990,8 @@ class _SNRCalc(_BaseCalc):
 
     def _build_inputs(self):
         layout = QGridLayout()
-        layout.setHorizontalSpacing(8)
-        layout.setVerticalSpacing(8)
+        layout.setHorizontalSpacing(SPACING_PX['sp4'])
+        layout.setVerticalSpacing(SPACING_PX['sp4'])
         params = [
             ('接收带宽 (MHz)', 0, 'bw', 10),
             ('噪声系数 (dB)', 1, 'nf', 3),

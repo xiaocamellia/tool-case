@@ -19,6 +19,7 @@ from PyQt5.QtWidgets import (
 )
 
 from .background_tasks import TaskPhase, TaskRegistry
+from .ui_layout import fill_tooltip
 
 
 class TaskCenterDialog(QDialog):
@@ -96,6 +97,7 @@ class TaskCenterDialog(QDialog):
                     lambda checked=False, tid=snap.task_id: self._cancel_task(tid)
                 )
             self._table.setCellWidget(row, 5, btn)
+        fill_tooltip(self._table)
 
     def _refresh_elapsed(self):
         """每秒刷新耗时列。"""

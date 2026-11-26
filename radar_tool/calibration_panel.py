@@ -66,7 +66,11 @@ from .logger import get_logger
 from .plotting import export_figure
 from .ui_theme import (
     CHART_COLORS, TOKENS, set_prop, set_variant, style_primary_button,
-    style_warning_button,
+    style_warning_button, SPACING_PX, SIZES_PX,
+)
+from .ui_layout import (
+    ResponsiveSplitMixin, compact_nav_toolbar, fit_columns_to_content,
+    fill_tooltip, set_table_height, split_panes, sync_form_label_width,
 )
 from .ui_result_card import KpiCard
 from .fmt import count, delta, num, num_fixed
@@ -131,7 +135,7 @@ class CalibrationWorker(QObject):
             self.failed.emit(safe_exception_message(exc))
 
 
-class CalibrationPanel(QWidget):
+class CalibrationPanel(QWidget, ResponsiveSplitMixin):
     """Automate direction-finding calibration for one measurement batch."""
 
     METRICS = (
@@ -179,7 +183,9 @@ class CalibrationPanel(QWidget):
 
     def _init_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 12, 16, 12)
+        root.setContentsMargins(SPACING_PX['sp6'], SPACING_PX['sp6'],
+                              SPACING_PX['sp6'], SPACING_PX['sp6'])
+        root.setSpacing(SPACING_PX['sp4'])
 
         toolbar = QHBoxLayout()
         title = QLabel('测向校正自动化')
@@ -214,16 +220,32 @@ class CalibrationPanel(QWidget):
         splitter.addWidget(self._create_result_area())
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 2)
-        # 左侧参数区按需求宽度起步并参与分配，避免被右侧结果区挤占
-        splitter.setSizes([560, 1100])
+        self._splitter = splitter
+        # 布局重构：原先硬编码 setSizes([560, 1100])（合计 1660px），窗口收窄时
+        # 两栏都不压缩，反把内容推出视口并出横向滚动条（实测溢出 113px）。
+        # 改为按可用宽度与权重实时分配。
         root.addWidget(splitter, 1)
+        sync_form_label_width(self)
+
+    # -- 布局重构：响应式与标签统一 --------------------------------------
+    def _responsive_splits(self):
+        """左参数区 / 右结果区按可用宽度分配。"""
+        return [(self._splitter, dict(weights=[1, 2], mins=[390, 420]))]
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._schedule_responsive_split()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_responsive_split()
+        sync_form_label_width(self)
 
     def _create_parameter_area(self):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setMinimumWidth(390)
-        scroll.setMaximumWidth(540)
         container = QWidget()
         layout = QVBoxLayout(container)
         layout.setContentsMargins(4, 4, 8, 4)
@@ -262,6 +284,7 @@ class CalibrationPanel(QWidget):
         data_group = QGroupBox('标定数据')
         data_layout = QGridLayout(data_group)
         self.edit_data_path = QLineEdit()
+        self.edit_data_path.setProperty('pathInput', True)
         self.edit_data_path.setPlaceholderText('Excel / CSV 文件路径')
         data_layout.addWidget(self.edit_data_path, 0, 0)
         self.btn_browse = QPushButton('浏览')
@@ -301,9 +324,10 @@ class CalibrationPanel(QWidget):
         self.matrix_table = QTableWidget(3, 3)
         self.matrix_table.setHorizontalHeaderLabels(['X', 'Y', 'Z'])
         self.matrix_table.setVerticalHeaderLabels(['X', 'Y', 'Z'])
+        fit_columns_to_content(self.matrix_table)
         self.matrix_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.matrix_table.verticalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.matrix_table.setFixedHeight(128)
+        set_table_height(self.matrix_table, visible_rows=3)
         fixed_layout.addWidget(self.matrix_table, 6, 0, 1, 2)
         layout.addWidget(fixed_group)
 
@@ -358,6 +382,8 @@ class CalibrationPanel(QWidget):
         self.figure = Figure(figsize=(9, 6), dpi=100)
         self.canvas = FigureCanvas(self.figure)
         self.nav_toolbar = NavigationToolbar(self.canvas, plot_page)
+        # 布局重构：matplotlib 默认导航图标 40px+，与本项目 32px 按钮不在同一尺度
+        compact_nav_toolbar(self.nav_toolbar)
         plot_layout.addWidget(self.nav_toolbar)
         plot_layout.addWidget(self.canvas, 1)
         self.result_tabs.addTab(plot_page, '误差曲线')
@@ -367,10 +393,10 @@ class CalibrationPanel(QWidget):
         self.metrics_table = QTableWidget(8, 5)
         self.metrics_table.setHorizontalHeaderLabels(
             ['角度', '指标', '优化前 (°)', '优化后 (°)', '变化 (°)'])
-        _mh = self.metrics_table.horizontalHeader()
-        _mh.setSectionResizeMode(QHeaderView.Interactive)
-        _mh.setMinimumSectionSize(64)
-        _mh.setStretchLastSection(True)
+        # 布局重构：原先只设 Interactive + minimumSectionSize(64) 但列宽未按
+        # 内容计算，导致「优化前 (°)」「优化后 (°)」等表头被截断（实测实际 104px
+        # < 需要 107px）。改为按内容定宽 + 末列 stretch。
+        fit_columns_to_content(self.metrics_table)
         self.metrics_table.verticalHeader().setVisible(False)
         self.metrics_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.metrics_table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -382,7 +408,7 @@ class CalibrationPanel(QWidget):
         self.preview_table = QTableWidget(0, 4)
         self.preview_table.setHorizontalHeaderLabels(
             ['方位真值', '俯仰真值', '方位实测', '俯仰实测'])
-        self.preview_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        fit_columns_to_content(self.preview_table)
         self.preview_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.preview_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         preview_layout.addWidget(self.preview_table)
@@ -391,7 +417,7 @@ class CalibrationPanel(QWidget):
 
         self.txt_result = QPlainTextEdit()
         self.txt_result.setReadOnly(True)
-        self.txt_result.setMaximumHeight(126)
+        self.txt_result.setMaximumHeight(SIZES_PX['tableVisibleRows'] * SIZES_PX['tableRowH'])
         self.txt_result.setMaximumBlockCount(2000)
         self.txt_result.setPlaceholderText('校正结果与运行状态')
         layout.addWidget(self.txt_result)
@@ -512,6 +538,7 @@ class CalibrationPanel(QWidget):
                 item = QTableWidgetItem(f'{float(matrix[row][column]):.9f}')
                 item.setTextAlignment(Qt.AlignCenter)
                 self.matrix_table.setItem(row, column, item)
+        fill_tooltip(self.matrix_table)
         self.matrix_table.blockSignals(False)
 
     def _mark_profile_dirty(self, *args):
@@ -701,6 +728,7 @@ class CalibrationPanel(QWidget):
                 item = QTableWidgetItem(f'{float(data[field][row]):.6f}')
                 item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 self.preview_table.setItem(row, column, item)
+        fill_tooltip(self.preview_table)
 
     def _start_calibration(self):
         if self._calibration_thread is not None:
@@ -845,6 +873,7 @@ class CalibrationPanel(QWidget):
                         item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                     self.metrics_table.setItem(row, column, item)
                 row += 1
+        fill_tooltip(self.metrics_table)
 
     def _draw_empty_plot(self):
         self.figure.clear()

@@ -27,8 +27,11 @@ from matplotlib.figure import Figure
 import matplotlib.pyplot as plt
 
 from .ui_theme import (
-    CHART_COLORS, repolish, set_button_icon, set_prop, set_variant,
+    CHART_COLORS, make_font, repolish, set_button_icon, set_prop, set_variant,
     style_primary_button, style_warning_button,
+)
+from .ui_layout import (
+    ResponsiveSplitMixin, compact_nav_toolbar, fill_tooltip,
 )
 from .ui_result_card import PageHeader
 from .fmt import MISSING, num, num_fixed
@@ -60,7 +63,7 @@ def _validate_elements(elements):
     return elements
 
 
-class ArrayDesignerPanel(QWidget):
+class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
     """阵列设计助手主面板"""
 
     def __init__(self, parent=None):
@@ -272,6 +275,7 @@ class ArrayDesignerPanel(QWidget):
         self.pattern_figure = Figure(figsize=(5, 3.5), dpi=120, facecolor='white')
         self.pattern_canvas = FigureCanvas(self.pattern_figure)
         self.pattern_toolbar = NavigationToolbar(self.pattern_canvas, self)
+        compact_nav_toolbar(self.pattern_toolbar)
         right_layout.addWidget(self.pattern_toolbar)
         right_layout.addWidget(self.pattern_canvas, 1)
 
@@ -317,7 +321,7 @@ class ArrayDesignerPanel(QWidget):
         self._metrics_error = QFrame()
         self._metrics_error.setObjectName('errorBar')
         _err_layout = QHBoxLayout(self._metrics_error)
-        _err_layout.setContentsMargins(10, 4, 8, 4)
+        _err_layout.setContentsMargins(8, 4, 8, 4)
         self._metrics_error_label = QLabel('')
         self._metrics_error_label.setObjectName('errorText')
         self._metrics_error_label.setWordWrap(True)
@@ -329,10 +333,21 @@ class ArrayDesignerPanel(QWidget):
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 2)
         splitter.setChildrenCollapsible(False)
-        splitter.setSizes([380, 1060])
+        self._splitter = splitter
         layout.addWidget(splitter, 1)
 
         self._update_all()
+
+    def _responsive_splits(self):
+        return [(self._splitter, dict(weights=[1, 2], mins=[340, 420]))]
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._schedule_responsive_split()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_responsive_split()
 
     def _get_freq(self):
         idx = self.combo_freq.currentIndex()
@@ -870,6 +885,7 @@ class ArrayDesignerPanel(QWidget):
                 table.setItem(row_index, column, item)
         # 栅瓣状态用右下角徽章表达（不用 emoji 染色）
         self._grating_tone = warning_tone
+        fill_tooltip(table)
 
     def _show_metrics_error(self, message):
         """阵元表输入错误：内联错误条（与输入框错误态一一对应）。"""
@@ -901,10 +917,11 @@ class ArrayDesignerPanel(QWidget):
                 # V2 §4.6 数值列必须等宽 + 右对齐。中文字体下 "-0.052" 占 68px，
                 # 而 84px 列减去左右各 10px padding 只剩 64px 内容区，会被 Qt
                 # elide 成 "-0...."；等宽字体下同样内容约 42px，可完整显示。
-                item.setFont(QFont('Consolas', 10))
+                item.setFont(make_font('fs13', mono=True))
                 item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 self.table.setItem(i, column, item)
         self.table.blockSignals(False)
+        fill_tooltip(self.table)
 
     def _on_table_edit(self):
         """表格编辑后立即校验并更新方向图和指标。"""
@@ -979,7 +996,7 @@ class ArrayDesignerPanel(QWidget):
         self.custom_coords_table.setHorizontalHeaderLabels(
             ['X (m)', 'Y (m)', '幅度', '相位 (°)'])
         _dheader = self.custom_coords_table.horizontalHeader()
-        _dheader.setSectionResizeMode(QHeaderView.Interactive)
+        _dheader.setSectionResizeMode(QHeaderView.ResizeToContents)
         _dheader.setMinimumSectionSize(56)
         _dheader.setStretchLastSection(True)
         dlg_layout.addWidget(self.custom_coords_table, 1)

@@ -38,7 +38,11 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .ui_theme import TOKENS  # V2 语义令牌
+from .ui_theme import TOKENS, SPACING_PX, SIZES_PX, make_font
+from .ui_layout import (
+    ResponsiveSplitMixin, fit_columns_to_content, fill_tooltip,
+    split_panes, wrap_buttons,
+)  # V2 语义令牌
 from .ui_theme import set_text_tone, set_prop, set_variant  # V2 语义样式工具
 from .coord_core import Ledger
 from .coord_core import formatting as fmt
@@ -344,7 +348,7 @@ class _FrameDialog(QDialog):
         }
 
 
-class CoordinateLedgerPanel(QWidget):
+class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
     """坐标系账本面板。"""
 
     def __init__(self, parent=None):
@@ -378,15 +382,14 @@ class CoordinateLedgerPanel(QWidget):
 
     def _init_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(8, 8, 8, 8)
+        root.setContentsMargins(SPACING_PX['sp4'], SPACING_PX['sp4'],
+                                SPACING_PX['sp4'], SPACING_PX['sp4'])
+        root.setSpacing(SPACING_PX['sp4'])
 
         toolbar = QHBoxLayout()
         title = QLabel("坐标系账本")
         title.setObjectName("coord_title")
-        font = QFont()
-        font.setPointSize(12)
-        font.setBold(True)
-        title.setFont(font)
+        title.setFont(make_font('fs16', bold=True))
         toolbar.addWidget(title)
         toolbar.addStretch(1)
 
@@ -404,12 +407,16 @@ class CoordinateLedgerPanel(QWidget):
         for button in (self.btn_open, self.btn_new, self.btn_template,
                        self.btn_save_as, self.btn_add_frame, self.btn_add_transform):
             set_variant(button, 'secondary')
-        for button in (self.btn_open, self.btn_new, self.btn_template,
-                       self.btn_save, self.btn_save_as,
-                       self.btn_add_frame, self.btn_add_transform,
-                       self.btn_import_csv, self.btn_delete):
-            toolbar.addWidget(button)
-        root.addLayout(toolbar)
+        # 布局重构：9 个按钮原先同排，1024 宽下实测被压到 3~4px 宽
+        # （文字显示为「三成横切」「斤建变换」），核心功能不可识别即不可点击。
+        # 改为固定 5 列换行网格：文案、图标、功能一律不变，只改排布。
+        self._toolbar_buttons = (
+            self.btn_open, self.btn_new, self.btn_template,
+            self.btn_save, self.btn_save_as,
+            self.btn_add_frame, self.btn_add_transform,
+            self.btn_import_csv, self.btn_delete,
+        )
+        root.addLayout(wrap_buttons(self._toolbar_buttons, 5))
 
         splitter = QSplitter(Qt.Horizontal)
         self.splitter = splitter
@@ -480,12 +487,37 @@ class CoordinateLedgerPanel(QWidget):
         left_box.setMinimumWidth(200)
         right_box.setMinimumWidth(240)
         center_box.setMinimumWidth(360)
-        self._splitter_sizes = [280, 660, 320]
-        splitter.setSizes(self._splitter_sizes)
         root.addWidget(splitter, 1)
+        # 布局重构：原先固定像素 setSizes([280,660,320])（合计 1260px），
+        # 窗口收窄时左中右三栏都不压缩，反把内容推出视口并出横向滚动条。
+        # 改为按可用宽度与权重实时分配（见 _responsive_splits）。
 
         self.status_label = QLabel("未加载账本")
         root.addWidget(self.status_label)
+
+    # -- 布局重构：响应式与表格刷新 --------------------------------------
+    def _responsive_splits(self):
+        """账本三栏（树 / 功能 / 属性结果）按可用宽度分配。"""
+        return [(self.splitter, dict(weights=[2, 5, 3], mins=[200, 360, 240]))]
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._schedule_responsive_split()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_responsive_split()
+
+    def _refresh_tables(self):
+        """数据填充后刷新表格：补 tooltip + 按内容重算列宽。
+
+        Qt **不会**为被省略的文本自动生成 tooltip（全工程原 0 处设置），
+        长文本列（路径段 / 标注 / 备注）省略后必须能悬浮查看全文。
+        """
+        for table in (self.matrix_table, self.budget_table, self.vector_table,
+                      self.compare_table, self.review_table):
+            fill_tooltip(table)
+            fit_columns_to_content(table)
 
         self.btn_open.clicked.connect(self._open_ledger)
         self.btn_new.clicked.connect(self._new_ledger)
@@ -532,7 +564,7 @@ class CoordinateLedgerPanel(QWidget):
         self.matrix_table = QTableWidget(4, 4)
         self.matrix_table.setVerticalHeaderLabels(["r1", "r2", "r3", "r4"])
         self.matrix_table.setHorizontalHeaderLabels(["c1", "c2", "c3", "c4"])
-        self.matrix_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        fit_columns_to_content(self.matrix_table)
         self.matrix_table.setMaximumHeight(140)
         layout.addWidget(QLabel("齐次矩阵 T_target_source"))
         layout.addWidget(self.matrix_table)
@@ -541,7 +573,7 @@ class CoordinateLedgerPanel(QWidget):
         self.budget_table.setHorizontalHeaderLabels(
             ["路径段", "平移σ(mm)", "旋转σ(″)", "方差占比", "贡献(″)", "标注"]
         )
-        self.budget_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        fit_columns_to_content(self.budget_table)
         layout.addWidget(QLabel("误差预算分解"))
         layout.addWidget(self.budget_table, 1)
 
@@ -567,7 +599,7 @@ class CoordinateLedgerPanel(QWidget):
 
         self.vector_table = QTableWidget(0, 4)
         self.vector_table.setHorizontalHeaderLabels(["坐标系", "x", "y", "z"])
-        self.vector_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        fit_columns_to_content(self.vector_table)
         layout.addWidget(self.vector_table, 1)
         btn_vector.clicked.connect(self._run_vector)
         return widget
@@ -594,7 +626,7 @@ class CoordinateLedgerPanel(QWidget):
 
         self.compare_table = QTableWidget(0, 6)
         self.compare_table.setHorizontalHeaderLabels(["分量", "偏差 δ", "σ", "z=δ/σ", "判定", "备注"])
-        self.compare_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        fit_columns_to_content(self.compare_table)
         layout.addWidget(self.compare_table, 2)
 
         action_row = QHBoxLayout()
@@ -609,7 +641,7 @@ class CoordinateLedgerPanel(QWidget):
 
         self.review_table = QTableWidget(0, 5)
         self.review_table.setHorizontalHeaderLabels(["类型", "对象", "计算值", "限值/阈值", "判定"])
-        self.review_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        fit_columns_to_content(self.review_table)
         layout.addWidget(self.review_table, 2)
 
         btn_compare.clicked.connect(self._run_compare)
@@ -1224,6 +1256,7 @@ class CoordinateLedgerPanel(QWidget):
                 item = QTableWidgetItem(fmt.fmt_fixed(result.matrix[row, col], 6))
                 item.setTextAlignment(Qt.AlignCenter)
                 self.matrix_table.setItem(row, col, item)
+        self._refresh_tables()
         self.conclusion_text.setPlainText(fmt.query_result_text(result))
         self._set_status(f"查询 {result.target} ← {result.source} 完成")
         self._update_3d_path(result.path)
@@ -1255,8 +1288,9 @@ class CoordinateLedgerPanel(QWidget):
             for col_index, value in enumerate(values):
                 item = QTableWidgetItem(str(value))
                 if row_index == len(rows) - 1:
-                    item.setFont(QFont("", -1, QFont.Bold))
+                    item.setFont(make_font('fs13', bold=True))
                 self.budget_table.setItem(row_index, col_index, item)
+        self._refresh_tables()
         from .coord_core.error_budget import FOOTER_NOTE
 
         self.conclusion_text.setPlainText(
@@ -1285,6 +1319,7 @@ class CoordinateLedgerPanel(QWidget):
             for col_index, value in enumerate(cells):
                 table_item = QTableWidgetItem(value)
                 self.vector_table.setItem(row_index, col_index, table_item)
+        self._refresh_tables()
         self._set_status("矢量跨系表达完成")
         self._update_3d_vectors(values, self.vector_frame.currentText())
 
@@ -1364,6 +1399,7 @@ class CoordinateLedgerPanel(QWidget):
                     font.setBold(True)
                     item.setFont(font)
                 self.compare_table.setItem(row_index, col_index, item)
+        self._refresh_tables()
         self.conclusion_text.setPlainText(fmt.comparison_result_text(comparison))
         self._set_status(f"对比完成：{comparison.overall_label}")
 
@@ -1389,6 +1425,7 @@ class CoordinateLedgerPanel(QWidget):
                 table_item.setBackground(VERDICT_COLORS[verdict])
                 table_item.setForeground(_VERDICT_TEXT_COLORS[verdict])
                 self.review_table.setItem(row_index, col_index, table_item)
+        self._refresh_tables()
         self.conclusion_text.setPlainText(fmt.loop_report_text(report))
         self._set_status(report.summary())
 
@@ -1414,6 +1451,7 @@ class CoordinateLedgerPanel(QWidget):
                 table_item.setBackground(VERDICT_COLORS[verdict])
                 table_item.setForeground(_VERDICT_TEXT_COLORS[verdict])
                 self.review_table.setItem(row_index, col_index, table_item)
+        self._refresh_tables()
         self.conclusion_text.setPlainText(fmt.limit_report_text(report))
         self._set_status(report.summary())
 
