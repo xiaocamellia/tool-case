@@ -12,23 +12,37 @@
   ``TaskCenterDialog`` 这类独立顶层窗口也能拿到同一套样式。
 * **主题**：本期仅落地浅色；``DARK_TOKENS`` 保留同结构的暗色占位，
   通过 :func:`get_tokens` / :func:`build_stylesheet` 取用，避免写死无法扩展。
-* **阴影**：最多两级（卡片 hover 一级、弹窗一级），QSS 无法做 box-shadow，
-  统一用「边框 + 底色台阶」模拟（见 ``#toolCard:hover``），禁止发光/重投影。
+* **阴影**：QSS 无法做 box-shadow，层级仍以「边框 + 底色台阶」为主；
+  按《视觉层优化方案 v1》§0.3（C1）收窄旧禁令：**键盘焦点环**允许
+  ``QGraphicsDropShadowEffect``（token 量化：``ringFocus``，见
+  :func:`install_visual_effects`）；浮层阴影走 **Windows 原生 DWM 阴影**
+  （顶层弹窗挂 QGraphicsDropShadowEffect 会被窗口矩形裁切成黑边并顶掉
+  原生阴影，2026-11-27 样张实测否决），浮层区分 = 原生阴影 + 1px
+  ``borderCtl`` 描边 + ``sFloat`` 底。其余控件禁止发光/重投影。
 """
 
 from __future__ import annotations
 
+import os
+import re
 from string import Template
 
-from PyQt5.QtCore import QPointF, QRectF, QSize, Qt
+from PyQt5.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt
 from PyQt5.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import (
+    QAbstractButton,
+    QAbstractSpinBox,
     QApplication,
+    QComboBox,
+    QGraphicsDropShadowEffect,
     QGroupBox,
     QHeaderView,
+    QLineEdit,
+    QPlainTextEdit,
     QPushButton,
     QStyle,
     QTabBar,
+    QTextEdit,
     QWidget,
 )
 
@@ -54,19 +68,24 @@ TOKENS_LIGHT = {
     'n300': '#D2DAE3',
     'n400': '#AEB9C6',
     'n500': '#8592A2',
-    'n600': '#64717F',
+    'n600': '#5D6A78',
     'n700': '#47525F',
     'n800': '#2C353F',
     'n900': '#111820',
-    # ---- 表面与层次 ----
-    'sApp': '#F5F7FA',      # L0 窗口底
-    'sPanel': '#FFFFFF',    # L1/L2/L4 卡片底
-    'sInset': '#F7F9FB',    # L3 内嵌凹陷（表格区/结果区/图区/只读文本）
-    'sHover': '#EFF3F8',    # 悬停底
+    # ---- 表面与层次（去色后 L* 阶梯：inset 95 → 页面 96.9 → 卡片 100）----
+    'sApp': '#F5F7FA',      # L0 窗口底（L*96.9）
+    'sPanel': '#FFFFFF',    # L1 卡片底（L*100）
+    'sFloat': '#FFFFFF',    # L2 浮层底：靠阴影+描边与卡片区分，不压重底色
+    'sInset': '#EDF1F6',    # L-1 内嵌凹陷（表格区/结果区/图区/只读文本，比页面暗）
+    'sHover': '#ECF2F6',    # 悬停底（向主色相 H205 靠拢，避免纯灰阶发灰）
     'sSel': '#E4EEF6',      # 选中底（唯一强调色的淡色阶）
+    'bgDisabled': '#F5F7FA',
+    'textDisabled': '#AEB9C6',
+    'tipBg': '#2C353F',        # Tooltip 反色底（暗色下反转为浅底）
+    'tipText': '#FFFFFF',
     # ---- 语义色（只表状态，不用于普通按钮填充）----
-    'primary': '#2F6A8C',           # 全项目唯一强调色
-    'primaryHv': '#3A7B9F',
+    'primary': '#2F6A8C',           # 全项目唯一强调色（H202 S50 L37）
+    'primaryHv': '#296089',         # hover：色相 +4°、饱和 +4、明度 -2（白字 6.71:1）
     'primaryActive': '#24546F',
     'primaryBg': '#EAF2F7',
     'primaryBorder': '#BFD5E2',
@@ -88,6 +107,20 @@ TOKENS_LIGHT = {
     'infoBg': '#EDF2F8',
     'infoBorder': '#B9CCDF',
     'infoText': '#244C6D',
+    # ---- 描边 / 焦点环 / 透明度（rgba 语言）----
+    'borderCtl': '#7F8C9C',    # 可交互控件描边（页面底 3.19:1，WCAG 1.4.11）
+    'borderHover': '#64717F',  # 控件 hover 描边
+    'ringFocus': 'rgba(47, 106, 140, 0.14)',     # 键盘焦点环 3px 光环
+    'shadowFloat': 'rgba(17, 24, 32, 0.08)',     # 浮层阴影 0 4px 16px
+    'overlayMask': 'rgba(17, 24, 32, 0.45)',     # 模态遮罩
+    'stripeZebra': 'rgba(17, 24, 32, 0.02)',     # 表格斑马纹（可选）
+    # ---- 工具图标色相环（S≈60%；chip=同色相 8% 透明底；图标/白底 ≥3:1）----
+    'icon1': '#3B91CE', 'icon2': '#21A181', 'icon3': '#27A239', 'icon4': '#AE8C29',
+    'icon5': '#CE783B', 'icon6': '#CE3B47', 'icon7': '#CE3BA9', 'icon8': '#783BCE',
+    'iconChip1': 'rgba(59, 145, 206, 0.08)', 'iconChip2': 'rgba(33, 161, 129, 0.08)',
+    'iconChip3': 'rgba(39, 162, 57, 0.08)',  'iconChip4': 'rgba(174, 140, 41, 0.08)',
+    'iconChip5': 'rgba(206, 120, 59, 0.08)', 'iconChip6': 'rgba(206, 59, 71, 0.08)',
+    'iconChip7': 'rgba(206, 59, 169, 0.08)', 'iconChip8': 'rgba(120, 59, 206, 0.08)',
     # ---- 图表色板（matplotlib 专用，按序分配；不参与界面 chrome）----
     'chart1': '#2F6A8C',
     'chart2': '#C4661F',
@@ -147,13 +180,18 @@ DARK_TOKENS = dict(TOKENS_LIGHT, **{
     'n700': '#C6CCD4',
     'n800': '#E2E6EB',
     'n900': '#F2F4F7',
-    'sApp': '#17181C',      # 暗色底（任务规格预留值）
-    'sPanel': '#202126',    # 暗色卡片（任务规格预留值）
+    'sApp': '#17181C',      # 暗色底（非纯黑，深灰三层阶梯）
+    'sPanel': '#202126',    # 暗色卡片
+    'sFloat': '#26272D',    # 暗色浮层：黑影 + 浅色内描边（浅色黑影在深底隐形）
     'sInset': '#1B1C21',
     'sHover': '#26282F',
     'sSel': '#23394A',
-    'primary': '#5B9BC4',
-    'primaryHv': '#6EA9CF',
+    'bgDisabled': '#1B1C21',
+    'textDisabled': '#565B66',
+    'tipBg': '#33383F',
+    'tipText': '#F2F4F7',
+    'primary': '#5B9BC4',       # 暗底提亮约 12% 明度补偿
+    'primaryHv': '#649ECE',
     'primaryActive': '#4A87AF',
     'primaryBg': '#1E2C36',
     'primaryBorder': '#33505F',
@@ -171,6 +209,25 @@ DARK_TOKENS = dict(TOKENS_LIGHT, **{
     'infoBg': '#1C2530',
     'infoBorder': '#33465C',
     'infoText': '#9DBBD6',
+    # ---- 功能色基准值提亮（暗底可见性）----
+    'success': '#3FA97C',
+    'warning': '#D9A63F',
+    'danger': '#E8959A',
+    'info': '#9DBBD6',
+    # ---- 描边 / 焦点环 / 透明度（暗色反转）----
+    'borderCtl': '#6E7683',    # 暗色控件描边（/卡片 3.51:1）
+    'borderHover': '#8A93A0',
+    'ringFocus': 'rgba(91, 155, 196, 0.20)',
+    'shadowFloat': 'rgba(0, 0, 0, 0.50)',
+    'overlayMask': 'rgba(0, 0, 0, 0.55)',
+    'stripeZebra': 'rgba(255, 255, 255, 0.03)',
+    # ---- 工具图标色相环（暗色提亮）----
+    'icon1': '#6FB2E2', 'icon2': '#4FC0A2', 'icon3': '#5CC46B', 'icon4': '#C7AC5C',
+    'icon5': '#DE9A6B', 'icon6': '#DE737D', 'icon7': '#DE73C4', 'icon8': '#A277DE',
+    'iconChip1': 'rgba(111, 178, 226, 0.10)', 'iconChip2': 'rgba(79, 192, 162, 0.10)',
+    'iconChip3': 'rgba(92, 196, 107, 0.10)',  'iconChip4': 'rgba(199, 172, 92, 0.10)',
+    'iconChip5': 'rgba(222, 154, 107, 0.10)', 'iconChip6': 'rgba(222, 115, 125, 0.10)',
+    'iconChip7': 'rgba(222, 115, 196, 0.10)', 'iconChip8': 'rgba(162, 119, 222, 0.10)',
 })
 
 #: 当前生效令牌（浅色）。历史名，外部面板可能 import。
@@ -370,16 +427,16 @@ QGroupBox[dense="true"]::title {
 QPushButton {
     min-height: $hMd;
     padding: 0 $sp6;             /* 左右 16px，避免文字贴按钮边 */
-    background: $n0;
+    background: $sPanel;
     color: $n800;
-    border: 1px solid $n300;
+    border: 1px solid $borderCtl;
     border-radius: $rBtn;
     }
-QPushButton:hover { background: $sHover; border-color: $n400; }
+QPushButton:hover { background: $sHover; border-color: $borderHover; }
 QPushButton:pressed { background: $sSel; border-color: $primary; }
 QPushButton:focus { border-color: $primary; }
 QPushButton:disabled {
-    background: $n100; border-color: $n200; color: $n400
+    background: $bgDisabled; border-color: $n200; color: $textDisabled
 }
 QPushButton[variant="primary"] {
     background: $primary;
@@ -394,10 +451,11 @@ QPushButton[variant="primary"]:pressed {
 }
 QPushButton[variant="primary"]:focus { border-color: $primaryActive; }
 QPushButton[variant="primary"]:disabled {
-    background: $n400; border-color: $n400; color: $n0
+    /* 禁用三件套（显式色值，不用 opacity 洗白） */
+    background: $primaryBg; border-color: $primaryBorder; color: $n500
 }
 QPushButton[variant="secondary"] {
-    background: $n0; border: 1px solid $n300; color: $n800
+    background: $sPanel; border: 1px solid $borderCtl; color: $n800
 }
 QPushButton[variant="ghost"] {
     background: transparent;
@@ -409,14 +467,14 @@ QPushButton[variant="ghost"]:hover { background: $sHover; border-color: $n200; }
 QPushButton[variant="ghost"]:pressed { background: $sSel; }
 QPushButton[variant="ghost"]:focus { border-color: $primaryBorder; }
 QPushButton[variant="danger"] {
-    background: $n0; border: 1px solid $dangerBorder; color: $dangerText
+    background: $sPanel; border: 1px solid $danger; color: $dangerText
 }
 QPushButton[variant="danger"]:hover { background: $dangerBg; }
 QPushButton[variant="danger"]:pressed { background: $dangerBg; border-color: $danger; }
 QPushButton[variant="danger"]:focus { border-color: $danger; }
 QPushButton[variant="warning"] {
     /* SaaS：警告=白底琥珀描边（语义色只表状态，不整块填充） */
-    background: $n0; border: 1px solid $warningBorder; color: $warningText
+    background: $sPanel; border: 1px solid $warningBorder; color: $warningText
 }
 QPushButton[variant="warning"]:hover { background: $warningBg; border-color: $warning; }
 QPushButton[variant="warning"]:pressed { background: $warningBgHv; border-color: $warning; }
@@ -439,21 +497,21 @@ QToolButton:pressed { background: $sSel; }
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateTimeEdit {
     min-height: $hSm;
     padding: 0 $sp5;
-    background: $n0;
+    background: $sPanel;
     color: $n800;
-    border: 1px solid $n300;
+    border: 1px solid $borderCtl;
     border-radius: $r1;
         selection-background-color: $sSel;
     selection-color: $n900;
 }
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {
-    border-color: $n400;
+    border-color: $borderHover;
 }
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
     border-color: $primary;
 }
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {
-    background: $n100; border-color: $n200; color: $n400
+    background: $bgDisabled; border-color: $n200; color: $textDisabled
 }
 QLineEdit[state="error"] { border-color: $danger; }
 QLineEdit[readOnly="true"] { background: $sInset; color: $n600; }
@@ -465,8 +523,8 @@ QComboBox::drop-down {
     background: transparent;
 }
 QComboBox QAbstractItemView {
-    background: $n0;
-    border: 1px solid $n300;
+    background: $sFloat;
+    border: 1px solid $borderCtl;
     border-radius: $r1;
     selection-background-color: $sSel;
     selection-color: $n900;
@@ -475,9 +533,9 @@ QComboBox QAbstractItemView {
 QCheckBox, QRadioButton { spacing: $sp4; color: $n700; }
 QCheckBox::indicator, QRadioButton::indicator {
     width: $iconSm; height: $iconSm;
-    border: 1px solid $n300;
+    border: 1px solid $borderCtl;
     border-radius: $r1;
-    background: $n0;
+    background: $sPanel;
 }
 QRadioButton::indicator { border-radius: $r3; }
 QCheckBox::indicator:checked, QRadioButton::indicator:checked {
@@ -509,7 +567,7 @@ QTextEdit[flat="true"], QPlainTextEdit[flat="true"] {
 
 /* ---------- 列表 ---------- */
 QListWidget, QTreeWidget, QTreeView {
-    background: $n0;
+    background: $sPanel;
     border: 1px solid $n200;
     border-radius: $r1;
         outline: none;
@@ -535,10 +593,10 @@ QListWidget::item:checked {
 QListWidget:focus, QTreeWidget:focus, QTreeView:focus {
     border-color: $primary;
 }
-QHeaderView { background: $n100; }
+QHeaderView { background: $sInset; }
 QHeaderView::section {
-    background: $n100;
-    color: $n600;
+    background: $sInset;
+    color: $n700;
     border: none;
     border-bottom: 1px solid $n300;
     padding: 0 $sp5;
@@ -547,7 +605,7 @@ QHeaderView::section {
 
 /* ---------- §4.6 表格 ---------- */
 QTableWidget, QTableView {
-    background: $n0;
+    background: $sPanel;
     alternate-background-color: $sInset;
     border: 1px solid $n200;
     border-radius: $r1;
@@ -568,16 +626,16 @@ QTableWidget::item:selected, QTableView::item:selected {
 }
 /* 焦点态：表格此前完全缺失，方向键移动时无法区分焦点格与选中格 */
 QTableWidget:focus, QTableView:focus { border-color: $primary; }
-QTableCornerButton::section { background: $n100; border: none; }
+QTableCornerButton::section { background: $sInset; border: none; }
 
 /* ---------- §4.10 滚动条 ---------- */
 QScrollBar:vertical {
     background: transparent; width: $scrollbarW; margin: 0; border: none
 }
 QScrollBar::handle:vertical {
-    background: $n300; min-height: $hMd; border-radius: $r2
+    background: $n400; min-height: $hMd; border-radius: $r2
 }
-QScrollBar::handle:vertical:hover { background: $n400; }
+QScrollBar::handle:vertical:hover { background: $n500; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     height: 0; width: 0; border: none
 }
@@ -586,9 +644,9 @@ QScrollBar:horizontal {
     background: transparent; height: $scrollbarW; margin: 0; border: none
 }
 QScrollBar::handle:horizontal {
-    background: $n300; min-width: $hMd; border-radius: $r2
+    background: $n400; min-width: $hMd; border-radius: $r2
 }
-QScrollBar::handle:horizontal:hover { background: $n400; }
+QScrollBar::handle:horizontal:hover { background: $n500; }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
     height: 0; width: 0; border: none
 }
@@ -626,8 +684,8 @@ QProgressBar::chunk { background: $primary; border-radius: $r1; }
 
 /* ---------- §4 浮层：菜单 / 提示 / 对话框 ---------- */
 QMenu {
-    background: $sPanel;
-    border: 1px solid $n300;
+    background: $sFloat;
+    border: 1px solid $borderCtl;
     border-radius: $r3;
     padding: $sp2;
 }
@@ -639,8 +697,8 @@ QMenu::item {
 QMenu::item:selected { background: $sSel; color: $n900; }
 QMenu::separator { height: 1px; background: $n200; margin: $sp2 $sp4; }
 QToolTip {
-    background: $n800;
-    color: $n0;
+    background: $tipBg;
+    color: $tipText;
     border: none;
     border-radius: $r1;
     padding: $sp2 $sp3;
@@ -690,7 +748,7 @@ QLabel#hintText[kind="neutral"] { color: $n600; }
 
 /* ---------- §4.4 KPI 卡 ---------- */
 QFrame#kpiCard {
-    background: $n0;
+    background: $sPanel;
     border: 1px solid $n200;
     border-radius: $rCard;
 }
@@ -836,14 +894,14 @@ QFrame#homeTopBar {
 QLineEdit#homeSearch {
     min-height: $hSearch;
     padding: 0 $sp10;
-        background: $n0;
-    border: 1px solid $n300;
+    background: $sPanel;
+    border: 1px solid $borderCtl;
     border-radius: $rBtn;
     color: $n800;
 }
-QLineEdit#homeSearch:hover { border-color: $n400; }
+QLineEdit#homeSearch:hover { border-color: $borderHover; }
 QLineEdit#homeSearch:focus { border-color: $primary; }
-QLineEdit#homeSearch:disabled { background: $n100; border-color: $n200; color: $n400; }
+QLineEdit#homeSearch:disabled { background: $bgDisabled; border-color: $n200; color: $textDisabled; }
 
 QFrame#homeNav {
     background: $sPanel;
@@ -925,7 +983,7 @@ QPushButton#recentChip {
     }
 QPushButton#recentChip:hover {
     border-color: $primaryBorder;
-    background: $n0;
+    background: $sPanel;
     color: $n800;
 }
 QPushButton#recentChip:pressed { border-color: $primary; background: $sSel; }
@@ -939,7 +997,7 @@ QFrame#toolCard {
 /* 卡片 hover：一级反馈，只换边框/底色台阶，不改尺寸、不加投影 */
 QFrame#toolCard:hover {
     border-color: $primaryBorder;
-    background: $n0;
+    background: $sPanel;
 }
 QFrame#toolCard[pressed="true"] {
     border-color: $primary;
@@ -1106,8 +1164,10 @@ def apply_font_roles(root):
     if root is None:
         return
     apply_role_font(root)
+    hook_focus_ring(root)
     for child in root.findChildren(QWidget):
         apply_role_font(child)
+        hook_focus_ring(child)
 
 
 def repolish(widget):
@@ -1122,6 +1182,7 @@ def repolish(widget):
         style.unpolish(widget)
         style.polish(widget)
     apply_role_font(widget)
+    hook_focus_ring(widget)
     widget.update()
 
 
@@ -1169,7 +1230,122 @@ def apply_global_theme(app=None, theme='light'):
     app.setStyle('Fusion')
     app.setFont(make_font('fs13'))
     app.setStyleSheet(build_stylesheet(theme))
+    if os.environ.get('DSH_DISABLE_VISUAL_FX') != '1':
+        install_visual_effects(app, theme)
     return app
+
+
+# ==========================================================================
+# 浮层阴影 / 键盘焦点环（QGraphicsDropShadowEffect；token 量化，只加视觉）
+# ==========================================================================
+
+def qcolor(value):
+    """令牌色值（``#RRGGBB`` 或 ``rgba(r, g, b, a)``）→ :class:`QColor`。"""
+    value = (value or '').strip()
+    if value.startswith('#'):
+        return QColor(value)
+    m = re.match(r'rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*'
+                 r'(?:,\s*([\d.]+)\s*)?\)', value)
+    if m:
+        r, g, b = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        a = 255 if m.group(4) is None else int(round(float(m.group(4)) * 255))
+        return QColor(r, g, b, a)
+    return QColor(value)
+
+
+class _VisualEffectsFilter(QObject):
+    """键盘焦点环（只加视觉，不改任何几何）。**按控件安装**（见
+    :func:`hook_focus_ring`），绝不装到 QApplication 上。
+
+    * 焦点环：只给**键盘导航**获得焦点的输入/按钮类控件画 ``ringFocus``
+      光环，对齐 ``:focus-visible`` 语义；鼠标点击/弹窗抢焦点不画环
+      （Qt 无 KeyboardFocusReason，键盘导航 = Tab/Backtab/Shortcut；
+      OtherFocusReason 含析构期焦点跳动，必须排除）。
+      容器类（表格/列表/分栏）不画，避免整框发光。
+    * 浮层阴影：**不挂 QGraphicsDropShadowEffect**——实测（2026-11-27 样张）
+      它在 QMenu/下拉这类顶层弹窗上会被窗口矩形裁切成一圈黑边，还会顶掉
+      Windows 原生 DWM 阴影。浮层层级改由「原生 DWM 阴影 + 1px ``borderCtl``
+      描边 + ``sFloat`` 底」承担；``shadowFloat`` 令牌保留给未来嵌入式浮层。
+    """
+
+    _RING_WIDGETS = (QAbstractButton, QComboBox, QLineEdit, QTextEdit,
+                     QPlainTextEdit, QAbstractSpinBox)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.tokens = TOKENS_LIGHT
+        self._active = True
+        app = QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self._deactivate)
+
+    def _deactivate(self):
+        """退出阶段停用：避免焦点事件落到析构中的控件上（0xC0000005）。"""
+        self._active = False
+
+    def eventFilter(self, obj, event):
+        if not self._active or QApplication.closingDown():
+            return False
+        try:
+            kind = event.type()
+            if kind == QEvent.FocusIn:
+                # 只认真键盘导航（Tab/Backtab/Shortcut）。OtherFocusReason
+                # 会在控件析构时的焦点跳动中出现，排除。
+                keyboard = event.reason() in (
+                    Qt.TabFocusReason, Qt.BacktabFocusReason,
+                    Qt.ShortcutFocusReason)
+                if (isinstance(obj, self._RING_WIDGETS) and not obj.isWindow()
+                        and keyboard
+                        and not obj.property('_ringFx')):
+                    ring = QGraphicsDropShadowEffect(obj)
+                    ring.setBlurRadius(6)
+                    ring.setOffset(0, 0)
+                    ring.setColor(qcolor(self.tokens['ringFocus']))
+                    ring.setProperty('_fxKind', 'ring')
+                    obj.setGraphicsEffect(ring)
+                    obj.setProperty('_ringFx', True)
+            elif kind == QEvent.FocusOut:
+                fx = obj.graphicsEffect()
+                if fx is not None and fx.property('_fxKind') == 'ring':
+                    obj.setGraphicsEffect(None)
+                    obj.setProperty('_ringFx', False)
+        except RuntimeError:
+            # 控件已在析构中（sip 包装失效）：静默跳过，退出期防 0xC0000005
+            pass
+        return False
+
+
+_VISUAL_EFFECTS = None
+
+
+def install_visual_effects(app=None, theme='light'):
+    """初始化键盘焦点环效果器（幂等；随主题换色）。
+
+    **不装应用级事件过滤器**：应用级过滤器在控件销毁期的事件分发会间歇
+    0xC0000005（2026-11-27 二分实锤 2/3 复现），且 ``apply_font_roles``
+    docstring 早有结论「应用级过滤器在长会话下持有悬空 sip 包装会导致
+    堆损坏」。焦点环过滤器改由 :func:`hook_focus_ring` **按控件安装**：
+    只接收自身事件，控件销毁时 Qt 自动摘除。安全开关
+    ``DSH_DISABLE_VISUAL_FX=1`` 可整体停用。
+    """
+    global _VISUAL_EFFECTS
+    app = app or QApplication.instance()
+    if app is None or os.environ.get('DSH_DISABLE_VISUAL_FX') == '1':
+        return None
+    if _VISUAL_EFFECTS is None:
+        _VISUAL_EFFECTS = _VisualEffectsFilter(app)
+    _VISUAL_EFFECTS.tokens = get_tokens(theme)
+    return _VISUAL_EFFECTS
+
+
+def hook_focus_ring(widget):
+    """给可画焦点环的控件按件挂过滤器（幂等；无害于其它控件）。"""
+    if (_VISUAL_EFFECTS is None or widget is None
+            or not isinstance(widget, _VisualEffectsFilter._RING_WIDGETS)
+            or widget.property('_fxHooked')):
+        return
+    widget.installEventFilter(_VISUAL_EFFECTS)
+    widget.setProperty('_fxHooked', True)
 
 
 # ==========================================================================

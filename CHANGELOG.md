@@ -4,6 +4,23 @@
 
 ## [未发布]
 
+### 视觉层配色优化（方案 v1 落地）
+
+- 三层表面改向：内嵌面 `sInset` 由"比页面亮"改为"比页面暗"（`#EDF1F6`），消除层级倒挂；
+  浮层 `sFloat` + 1px 描边 + **Windows 原生 DWM 阴影**分层（QGraphicsDropShadowEffect
+  在顶层弹窗会被裁切成黑边，实测否决）。
+- 控件状态色：hover 色相化（主色 hover `#296089`，H+4°/S+4/L-2，白字 6.71:1）；
+  控件描边提至 3:1（`#7F8C9C`，WCAG 1.4.11）；禁用态显式三件套（不用 opacity）；
+  主按钮禁用由"灰底白字"改浅底描边。
+- 新增透明度语言（`ringFocus/shadowFloat/overlayMask/stripeZebra`，全 rgba）与
+  **键盘焦点环**（Tab/Backtab/Shortcut 时挂 `ringFocus` 光环，按控件装过滤器——
+  应用级过滤器在销毁期分发会间歇 0xC0000005，见 ui_theme 实施注释）。
+- 工具图标多色化：8 色相环（S≈60%，对比度优先定 L）+ 同色相 8% chip，12 工具网格相邻不同色。
+- 暗色令牌补齐：三层 `#17181C/#202126/#26272D`、主色提亮、功能色提亮、阴影反转；
+  `background:$n0` 12 处改 `$sPanel` 修正暗色语义倒挂（浅色像素不变）。
+- 验收：对比度 26 对复测 0 FAIL；ui_audit 0 error / 10 warn 不变；pytest 349 passed。
+- 详见 `docs/优化文档/视觉层优化方案-配色透明度-v1.md` §6。
+
 ### UI 布局重置 v2
 
 - 新增布局基础模块 `radar_tool/ui_layout.py`：`FlowLayout`/`flow_row`（按钮保持自身宽度、

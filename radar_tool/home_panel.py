@@ -25,7 +25,7 @@ from PyQt5.QtWidgets import (
 
 from .settings_store import settings
 from .ui_theme import (
-    SIZES_PX, SPACING_PX, TOKENS, apply_font_roles, repolish, set_prop,
+    SIZES_PX, SPACING_PX, TOKENS, apply_font_roles, qcolor, repolish, set_prop,
     screen_device_pixel_ratio,
 )
 
@@ -93,13 +93,17 @@ def record_recent(tab_name):
 # 图标：单色线性 glyph（禁 emoji / 彩色功能图标）
 # ==========================================================================
 
-def _draw_glyph(kind, painter, rect):
-    """在 rect 内绘制 1.6px 描边的线性 glyph（坐标全部相对 rect）。"""
+def _draw_glyph(kind, painter, rect, color=None):
+    """在 rect 内绘制 1.6px 描边的线性 glyph（坐标全部相对 rect）。
+
+    ``color``：描边色（默认主色）；工具卡按 :data:`_GLYPH_HUE` 取色相环令牌。
+    """
     from PyQt5.QtCore import QPointF
 
     x, y = rect.x(), rect.y()
     w, h = rect.width(), rect.height()
-    pen = QPen(QColor(TOKENS['primary']), 1.6)
+    color = QColor(color) if color else QColor(TOKENS['primary'])
+    pen = QPen(color, 1.6)
     pen.setCapStyle(Qt.RoundCap)
     pen.setJoinStyle(Qt.RoundJoin)
     painter.setPen(pen)
@@ -115,7 +119,7 @@ def _draw_glyph(kind, painter, rect):
         painter.drawLine(QPointF(x + 0.06 * w, y + 0.9 * h), QPointF(x + 0.96 * w, y + 0.9 * h))
     elif kind == 'truth':                  # 双曲线对齐
         painter.drawPolyline([pt(0.06, 0.68), pt(0.34, 0.4), pt(0.62, 0.52), pt(0.94, 0.26)])
-        dash = QPen(QColor(TOKENS['primary']), 1.6, Qt.DashLine)
+        dash = QPen(color, 1.6, Qt.DashLine)
         dash.setCapStyle(Qt.RoundCap)
         painter.setPen(dash)
         painter.drawPolyline([pt(0.06, 0.8), pt(0.34, 0.54), pt(0.62, 0.66), pt(0.94, 0.42)])
@@ -137,7 +141,7 @@ def _draw_glyph(kind, painter, rect):
             for col in range(3):
                 cx, cy = x + (0.22 + 0.28 * col) * w, y + (0.22 + 0.28 * row) * h
                 if row == 1 and col == 1:
-                    painter.setBrush(QColor(TOKENS['primary']))
+                    painter.setBrush(color)
                     painter.drawEllipse(QPointF(cx, cy), 2.6, 2.6)
                     painter.setBrush(Qt.NoBrush)
                 else:
@@ -198,8 +202,18 @@ def _draw_glyph(kind, painter, rect):
         painter.drawPath(path)
 
 
+#: 工具图标色相环分配（icon1..8；12 工具 / 8 色相，网格相邻不同色、
+#: 远距复用；《视觉层优化方案 v1》§1.6）。
+_GLYPH_HUE = {
+    'viz': 1, 'truth': 2, 'fmt': 3,
+    'spectrum': 6, 'checksum': 4, 'sim': 5,
+    'array': 8, 'calib': 7, 'calc': 1,
+    'exp': 3, 'coord': 4, 'game': 5,
+}
+
+
 class ToolIcon(QLabel):
-    """28×28 圆角底 + 单色线性 glyph（颜色全部取 TOKENS）。"""
+    """28×28 同色相 8% chip 底 + 线性 glyph（颜色全取 TOKENS 色相环）。"""
 
     def __init__(self, kind, parent=None):
         super().__init__(parent)
@@ -208,13 +222,14 @@ class ToolIcon(QLabel):
         self.setAttribute(Qt.WA_TranslucentBackground, True)
 
     def paintEvent(self, event):
+        hue = _GLYPH_HUE.get(self._kind, 1)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(TOKENS['primaryBg']))
+        painter.setBrush(qcolor(TOKENS[f'iconChip{hue}']))
         painter.drawRoundedRect(self.rect(), 8, 8)
         glyph = QRect(6, 6, 16, 16)
-        _draw_glyph(self._kind, painter, glyph)
+        _draw_glyph(self._kind, painter, glyph, TOKENS[f'icon{hue}'])
         painter.end()
 
 
