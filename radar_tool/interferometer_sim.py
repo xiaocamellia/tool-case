@@ -24,7 +24,8 @@ from .ui_theme import set_button_icon, style_primary_button, style_warning_butto
 from .ui_theme import SPACING_PX, SIZES_PX
 from .ui_layout import (
     ResponsiveSplitMixin, compact_nav_toolbar, fit_columns_to_content,
-    fill_tooltip, form_label, set_table_height, split_panes, sync_form_label_width,
+    fill_tooltip, form_label, limit_input_widths, set_table_height,
+    split_panes, sync_form_label_width,
 )
 from .error_ui import handle_ui_exception
 from .errors import log_exception, safe_exception_message
@@ -141,6 +142,9 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         left_scroll.setWidgetResizable(True)
         left_scroll.setFrameShape(QScrollArea.NoFrame)
         left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # 横向滚动条关闭 = 超宽内容会被静默裁掉。左栏给足 545px，
+        # 让「标签 + 控件」4 列栅格完整落在视口内（1024 窗口仍放得下）。
+        left_scroll.setMinimumWidth(545)
         left_scroll.setWidget(left_widget)
 
         splitter.addWidget(left_scroll)
@@ -163,11 +167,15 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         
         # 布局重构：统一本页表单标签列宽（按可见标签实测宽度），消除标签/控件重叠
         sync_form_label_width(self)
+        # 左栏横向滚动条是关闭的（内容超出会被静默裁掉），必须把控件下限
+        # 压到 96px：QDoubleSpinBox 默认 minimumSizeHint 148px，4 列栅格
+        # 在 1024 窗口的左栏里会超出 127px。
+        limit_input_widths(self, min_width=SIZES_PX['ctrlMinW'])
     
     # -- 布局重构：响应式与标签统一 --------------------------------------
     def _responsive_splits(self):
         """左配置 / 右结果两栏按可用宽度分配。"""
-        return [(self._splitter, dict(weights=[1, 2], mins=[380, 420]))]
+        return [(self._splitter, dict(weights=[1, 2], mins=[545, 420]))]
 
     def showEvent(self, event):
         super().showEvent(event)

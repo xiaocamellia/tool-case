@@ -40,7 +40,8 @@ from PyQt5.QtWidgets import (
 
 from .ui_theme import TOKENS, SPACING_PX, SIZES_PX, make_font
 from .ui_layout import (
-    ResponsiveSplitMixin, fit_columns_to_content, fill_tooltip,
+    ResponsiveSplitMixin, bounded_scroll, compact_combo,
+    fit_columns_to_content, fit_table_rows, fill_tooltip, flow_row,
     split_panes, wrap_buttons,
 )  # V2 语义令牌
 from .ui_theme import set_text_tone, set_prop, set_variant  # V2 语义样式工具
@@ -409,14 +410,15 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
             set_variant(button, 'secondary')
         # 布局重构：9 个按钮原先同排，1024 宽下实测被压到 3~4px 宽
         # （文字显示为「三成横切」「斤建变换」），核心功能不可识别即不可点击。
-        # 改为固定 5 列换行网格：文案、图标、功能一律不变，只改排布。
+        # 先改固定 5 列换行网格（仍会把按钮均分成巨宽条），现改为流式布局：
+        # 按钮保持自身宽度、放不下自动换行；文案、图标、功能一律不变。
         self._toolbar_buttons = (
             self.btn_open, self.btn_new, self.btn_template,
             self.btn_save, self.btn_save_as,
             self.btn_add_frame, self.btn_add_transform,
             self.btn_import_csv, self.btn_delete,
         )
-        root.addLayout(wrap_buttons(self._toolbar_buttons, 5))
+        root.addWidget(flow_row(self._toolbar_buttons))
 
         splitter = QSplitter(Qt.Horizontal)
         self.splitter = splitter
@@ -434,7 +436,10 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
         left_layout.addLayout(view_row)
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["条目"])
-        self.tree.setColumnWidth(0, 200)
+        # 布局重置 v2：固定 200px 列宽在 200px 宽的左栏里必然出横向滚动条，
+        # 交给末列 stretch 吸收宽度。
+        self.tree.header().setStretchLastSection(True)
+        self.tree.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.tree.currentItemChanged.connect(self._on_tree_selection)
         left_layout.addWidget(self.tree)
         splitter.addWidget(left_box)
@@ -530,9 +535,18 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
         self.btn_delete.clicked.connect(self._delete_selected)
 
     def _build_query_tab(self) -> QWidget:
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-        controls = QHBoxLayout()
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(SPACING_PX['sp4'])
+
+        # 布局重置 v2：原实现 4 个下拉 + 2 个按钮同排，实测下拉被压到 36px
+        # （文字只剩 1 个字）。改为 2×2 表单栅格 + 独立操作行，并把下拉的
+        # 最小宽度从"最长选项"（camera_panchro 需 146px）降到 6 字符。
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(SPACING_PX['sp4'])
+        grid.setVerticalSpacing(SPACING_PX['sp2'])
+
         self.query_from = QComboBox()
         self.query_to = QComboBox()
         self.query_status = QComboBox()
@@ -541,21 +555,35 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
             self.query_status.addItem(status, status)
         self.query_strategy = QComboBox()
         self.query_strategy.addItems(["min_error", "min_hops"])
+        for combo in (self.query_from, self.query_to,
+                      self.query_status, self.query_strategy):
+            compact_combo(combo, min_chars=6)
+
+        fields = (
+            ("源系（被变换量）", self.query_from),
+            ("→ 目标系（结果）", self.query_to),
+            ("状态", self.query_status),
+            ("策略", self.query_strategy),
+        )
+        for row, (text, field) in enumerate(fields):
+            label = QLabel(text)
+            label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            field.setMaximumWidth(SIZES_PX['ctrlMaxW'])
+            grid.addWidget(label, row, 0)
+            grid.addWidget(field, row, 1)
+        grid.setColumnStretch(1, 1)
+        layout.addLayout(grid)
+
+        button_row = QHBoxLayout()
+        button_row.setContentsMargins(0, 0, 0, 0)
+        button_row.setSpacing(SPACING_PX['sp4'])
         btn_query = QPushButton("查询变换")
         btn_budget = QPushButton("误差预算")
         style_primary_button(btn_query)
-        controls.addWidget(QLabel("源系（被变换量）"))
-        controls.addWidget(self.query_from)
-        controls.addWidget(QLabel("→ 目标系（结果）"))
-        controls.addWidget(self.query_to)
-        controls.addWidget(QLabel("状态"))
-        controls.addWidget(self.query_status)
-        controls.addWidget(QLabel("策略"))
-        controls.addWidget(self.query_strategy)
-        controls.addWidget(btn_query)
-        controls.addWidget(btn_budget)
-        controls.addStretch(1)
-        layout.addLayout(controls)
+        button_row.addWidget(btn_query)
+        button_row.addWidget(btn_budget)
+        button_row.addStretch(1)
+        layout.addLayout(button_row)
 
         self.query_meta = QLabel("—")
         self.query_meta.setWordWrap(True)
@@ -565,7 +593,14 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
         self.matrix_table.setVerticalHeaderLabels(["r1", "r2", "r3", "r4"])
         self.matrix_table.setHorizontalHeaderLabels(["c1", "c2", "c3", "c4"])
         fit_columns_to_content(self.matrix_table)
-        self.matrix_table.setMaximumHeight(140)
+        # 4×4 等权小矩阵：末列 stretch 会把 c4 拉成 3 倍宽（其余列只剩
+        # 表头宽），矩阵读不出“列等权”。小矩阵按规范 §5.2 保留全列 Stretch。
+        matrix_header = self.matrix_table.horizontalHeader()
+        for column in range(self.matrix_table.columnCount()):
+            matrix_header.setSectionResizeMode(column, QHeaderView.Stretch)
+        # 布局重置 v2：写死 140px 会裁掉第 4 行（实测需 146px）。按实测
+        # 表头/行高锁死高度，4 行永远完整显示。
+        fit_table_rows(self.matrix_table, 4)
         layout.addWidget(QLabel("齐次矩阵 T_target_source"))
         layout.addWidget(self.matrix_table)
 
@@ -579,7 +614,9 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
 
         btn_query.clicked.connect(self._run_query)
         btn_budget.clicked.connect(self._run_budget)
-        return widget
+        # 640 高窗口下 4 行矩阵表 + 预算表 + 表单会超出可用高度；页面根
+        # 不允许整页滚动，因此只让这个子页自己有界滚动（boundedPane）。
+        return bounded_scroll(content)
 
     def _build_vector_tab(self) -> QWidget:
         widget = QWidget()

@@ -32,7 +32,7 @@
 
 from __future__ import annotations
 
-from PyQt5.QtCore import QSize, Qt, QTimer
+from PyQt5.QtCore import QPoint, QRect, QSize, Qt, QTimer
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -40,7 +40,9 @@ from PyQt5.QtWidgets import (
     QGridLayout,
     QHeaderView,
     QLabel,
+    QLayout,
     QLineEdit,
+    QScrollArea,
     QSpinBox,
     QTableWidget,
     QToolButton,
@@ -194,13 +196,34 @@ def apply_control_width(widget, *, min_width=CTRL_MIN_W, max_width=CTRL_MAX_W):
     return widget
 
 
-def limit_input_widths(root, *, max_width=CTRL_MAX_W):
-    """限制页面内输入控件宽度；显式标记为路径的输入框保持原宽度策略。"""
+def compact_combo(combo, *, min_chars=8):
+    """让下拉框的**最小**宽度只按 ``min_chars`` 个字符算，而不是最长选项。
+
+    默认 ``minimumSizeHint`` 会把最长选项（实测 ``camera_panchro`` 需要
+    146px）当作下限，于是多控件同排时把整行撑爆、兄弟控件互相重叠。
+    改为 ``AdjustToMinimumContentsLengthWithIcon`` 后，下拉框可以被压到
+    ~110px，长选项靠 ``ElideRight`` 省略 + tooltip 看全文。
+    """
+    combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    combo.setMinimumContentsLength(int(min_chars))
+    return combo
+
+
+def limit_input_widths(root, *, max_width=CTRL_MAX_W, min_width=None):
+    """限制页面内输入控件宽度；显式标记为路径的输入框保持原宽度策略。
+
+    ``min_width`` 给定时同时把下限压到该值——很多输入控件的
+    ``minimumSizeHint`` 会被后缀/长内容撑到 278px，多控件同排时把整栏
+    撑出横向滚动条；显式设下限后布局才能压缩（这是"控件宽度收敛"的
+    另一半，只设上限不管用）。
+    """
     for widget_type in (QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox):
         for widget in root.findChildren(widget_type):
             if isinstance(widget, QLineEdit) and widget.property('pathInput'):
                 continue
             widget.setMaximumWidth(min(widget.maximumWidth(), int(max_width)))
+            if min_width:
+                widget.setMinimumWidth(int(min_width))
     return root
 
 
@@ -278,6 +301,217 @@ def set_table_height(table, visible_rows=TABLE_VISIBLE_ROWS, min_rows=2):
     table.setMinimumHeight(head + min_rows * ROW_H)
     table.setMaximumHeight(head + visible_rows * ROW_H)
     return table
+
+
+def fit_table_rows(table, rows=None, *, pad=None, min_height=None):
+    """按**实测**表头高/行高把表格锁死到恰好显示 ``rows`` 行。
+
+    为什么不能按令牌算
+    ------------------
+    实测表头约 30px、行高约 26~28px，但 QSS 的 item padding 与 DPI 取整会让
+    两者都比令牌大 1~2px。写死 ``setMaximumHeight(140)`` 时第 4 行被裁掉
+    （实测需 146px），这类"差 2px"的缺陷靠估算永远修不准。
+
+    实现要点：
+    1. 先把 ``verticalHeader().defaultSectionSize`` 统一到 ``ROW_H``；
+    2. 高度 = 表头实测 + rows × 行高实测 + ``2 × frameWidth`` + ``pad``；
+    3. 同时设 min/max，避免父布局把它拉长或压扁；
+    4. 首次显示时表头高度可能为 0，用 ``QTimer.singleShot(0, ...)`` 重算一次。
+    """
+    pad = SIZES_PX.get('tableFitPad', 4) if pad is None else pad
+    vertical = table.verticalHeader()
+    vertical.setDefaultSectionSize(int(ROW_H))
+    count = table.rowCount() if rows is None else int(rows)
+
+    def _apply():
+        try:
+            head = table.horizontalHeader().height() or HEADER_H
+            row_h = vertical.defaultSectionSize() or ROW_H
+            height = head + max(0, count) * row_h + 2 * table.frameWidth() + pad
+            if min_height:
+                height = max(height, int(min_height))
+            table.setMinimumHeight(height)
+            table.setMaximumHeight(height)
+        except RuntimeError:
+            pass  # 控件已析构
+
+    _apply()
+    if table.horizontalHeader().height() <= 0:
+        QTimer.singleShot(0, _apply)
+    return table
+
+
+def ensure_table_rows(table, rows=2, *, pad=None):
+    """保证表格至少能看到 ``rows`` 行；高度本身仍可由布局弹性伸缩。
+
+    与 :func:`fit_table_rows`（锁死到恰好 N 行）互补：坐标表/指标表这类
+    需要随窗口长大的表格只设**下限**，否则 640 高窗口里会被压到 64px，
+    连表头 + 2 行都显示不下（审计 A07）。
+    """
+    pad = SIZES_PX.get('tableFitPad', 4) if pad is None else pad
+    header = table.horizontalHeader()
+    vertical = table.verticalHeader()
+    vertical.setDefaultSectionSize(int(ROW_H))
+
+    def _apply():
+        try:
+            head = header.height() or HEADER_H
+            row_h = vertical.defaultSectionSize() or ROW_H
+            table.setMinimumHeight(
+                head + max(1, int(rows)) * row_h + 2 * table.frameWidth() + pad
+            )
+        except RuntimeError:
+            pass
+
+    _apply()
+    if header.height() <= 0:
+        QTimer.singleShot(0, _apply)
+    return table
+
+
+def bounded_scroll(content, *, min_width=None, max_width=None,
+                   horizontal_policy=Qt.ScrollBarAsNeeded):
+    """把一栏内容包进**有界滚动**容器（``boundedPane``）。
+
+    页面根禁止整页滚动（《v2》§1.3），但配置栏在 640 高窗口下无论如何都会
+    超出：折叠收敛之后仍溢出时，允许这一栏自己滚。审计靠
+    ``boundedPane`` 属性把它与"整页滚动"区分开。
+    """
+    scroll = QScrollArea()
+    scroll.setObjectName('boundedPane')
+    scroll.setProperty('boundedPane', True)
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QScrollArea.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(horizontal_policy)
+    scroll.setContentsMargins(0, 0, 0, 0)
+    if min_width:
+        scroll.setMinimumWidth(int(min_width))
+    if max_width:
+        scroll.setMaximumWidth(int(max_width))
+    scroll.setWidget(content)
+    return scroll
+
+
+# ---------------------------------------------------------------------------
+# 流式布局（按钮/标签按自身宽度换行，绝不均分整行）
+# ---------------------------------------------------------------------------
+
+class FlowLayout(QLayout):
+    """按控件自身 ``sizeHint`` 从左到右排列，放不下自动换行。
+
+    ``wrap_buttons`` 的固定列网格会把 9 个按钮均分成 5 列（每个 ~180px，
+    文字间留白巨大）；流式布局保持按钮自身宽度，行尾留白而不是把按钮拉宽。
+    """
+
+    def __init__(self, parent=None, margin=0, h_spacing=None, v_spacing=None):
+        super().__init__(parent)
+        self._items = []
+        self._h_space = SPACING_PX['sp4'] if h_spacing is None else int(h_spacing)
+        self._v_space = SPACING_PX['sp2'] if v_spacing is None else int(v_spacing)
+        self.setContentsMargins(margin, margin, margin, margin)
+
+    # -- QLayout 接口 ---------------------------------------------------
+    def addItem(self, item):
+        self._items.append(item)
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, index):
+        if 0 <= index < len(self._items):
+            return self._items[index]
+        return None
+
+    def takeAt(self, index):
+        if 0 <= index < len(self._items):
+            return self._items.pop(index)
+        return None
+
+    def expandingDirections(self):
+        return Qt.Orientations(Qt.Orientation(0))
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self._do_layout(QRect(0, 0, width, 0), test_only=True)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self._do_layout(rect, test_only=False)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def _visible_items(self):
+        items = []
+        for item in self._items:
+            if self._is_collapsed(item.widget()):
+                continue
+            items.append(item)
+        return items
+
+    @staticmethod
+    def _is_collapsed(widget):
+        """只跳过**显式收起**的控件。
+
+        注意：``QWidget.isHidden()`` 在控件尚未 show 过时也是 True。若直接
+        用它，页面首次布局会把所有子控件当隐藏项、把最小宽算成 0，反而
+        让布局在显示瞬间跳一次。因此只有"窗口已经显示、控件仍隐藏"才算
+        用户收起的项。
+        """
+        if widget is None or not widget.isHidden():
+            return False
+        try:
+            return widget.window().isVisible()
+        except RuntimeError:
+            return True
+
+    def minimumSize(self):
+        size = QSize()
+        for item in self._visible_items():
+            size = size.expandedTo(item.minimumSize())
+        margins = self.contentsMargins()
+        return size + QSize(margins.left() + margins.right(),
+                            margins.top() + margins.bottom())
+
+    def addWidget(self, widget):
+        super().addWidget(widget)
+        return widget
+
+    # -- 内部 -----------------------------------------------------------
+    def _do_layout(self, rect, test_only):
+        margins = self.contentsMargins()
+        effective = rect.adjusted(margins.left(), margins.top(),
+                                  -margins.right(), -margins.bottom())
+        x = effective.x()
+        y = effective.y()
+        line_height = 0
+        right = effective.right()
+        for item in self._visible_items():
+            hint = item.sizeHint()
+            next_x = x + hint.width() + self._h_space
+            if next_x - self._h_space > right and line_height > 0:
+                x = effective.x()
+                y = y + line_height + self._v_space
+                next_x = x + hint.width() + self._h_space
+                line_height = 0
+            if not test_only:
+                item.setGeometry(QRect(QPoint(x, y),
+                                       QSize(hint.width(), hint.height())))
+            x = next_x
+            line_height = max(line_height, hint.height())
+        return y + line_height - rect.y() + margins.bottom()
+
+
+def flow_row(widgets, *, h_spacing=None, v_spacing=None, margin=0):
+    """把一组控件放进 :class:`FlowLayout`（外层 QWidget 可直接 addWidget）。"""
+    container = QWidget()
+    layout = FlowLayout(container, margin=margin,
+                        h_spacing=h_spacing, v_spacing=v_spacing)
+    for widget in widgets:
+        layout.addWidget(widget)
+    return container
 
 
 def fit_columns_to_content(table, *, extra=16, min_section=56, content_floor=None):

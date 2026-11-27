@@ -11,7 +11,7 @@ import threading
 import numpy as np
 import pandas as pd
 from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QSplitter,
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QSplitter,
     QPushButton, QFileDialog, QLabel, QSpinBox, QListWidget,
     QListWidgetItem, QGroupBox, QTextEdit,
     QCheckBox, QTabWidget, QComboBox, QLineEdit,
@@ -34,12 +34,12 @@ from .plotting import (
     style_axis_ticks, style_axes_legend, ui_style,
 )
 from .ui_theme import (
-    CHART_COLORS, TOKENS, make_font, set_button_icon, set_variant, style_primary_button,
-    style_warning_button,
+    SPACING_PX, CHART_COLORS, TOKENS, make_font, set_button_icon, set_variant,
+    style_primary_button, style_warning_button,
 )
 from .ui_layout import (
-    ResponsiveSplitMixin, compact_nav_toolbar, hug_list_height,
-    label_nav_toolbar, set_elided_text,
+    FlowLayout, ResponsiveSplitMixin, bounded_scroll, compact_nav_toolbar,
+    flow_row, hug_list_height, label_nav_toolbar, set_elided_text,
 )
 from .error_ui import handle_ui_exception
 from .errors import ExportError, safe_exception_message
@@ -340,77 +340,97 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
 
 
     def _create_top_controls(self):
+        # 数据控制：**一行**。数据动作在左，当前文件（可省略、带 tooltip）
+        # 占弹性空间，视图动作（清除叠加/导出/重置）贴右。
+        # 原实现拆成两行、第二行只有 3 个按钮贴右，右边留一整块空白。
         group = QGroupBox('数据控制')
-        outer = QVBoxLayout(group)
-        row1 = QHBoxLayout()
-        row2 = QHBoxLayout()
+        group.setProperty('dense', 'true')
+        row = QHBoxLayout(group)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SPACING_PX['sp4'])
 
         self.btn_load = QPushButton('加载数据集')
         self.btn_load.setToolTip('打开一个或多个数据文件（可多选）')
         self.btn_load.clicked.connect(self.load_data_file)
         set_button_icon(self.btn_load, 'open')
         set_variant(self.btn_load, 'primary')
-        row1.addWidget(self.btn_load)
+        row.addWidget(self.btn_load)
 
         self.btn_load_col = QPushButton('加载列名')
         self.btn_load_col.clicked.connect(self.load_column_file)
         set_button_icon(self.btn_load_col, 'file')
-        row1.addWidget(self.btn_load_col)
+        row.addWidget(self.btn_load_col)
 
         self.btn_remove_dataset = QPushButton('移除数据集')
         self.btn_remove_dataset.setToolTip('从列表移除当前选中的数据集（不删除磁盘文件）')
         self.btn_remove_dataset.clicked.connect(self.remove_active_dataset)
         set_button_icon(self.btn_remove_dataset, 'delete')
         set_variant(self.btn_remove_dataset, 'danger')
-        row1.addWidget(self.btn_remove_dataset)
+        row.addWidget(self.btn_remove_dataset)
 
         self.btn_clear_datasets = QPushButton('清空数据集')
         self.btn_clear_datasets.setToolTip('清空列表中的所有数据集（不删除磁盘文件）')
         self.btn_clear_datasets.clicked.connect(self.clear_all_datasets)
         set_button_icon(self.btn_clear_datasets, 'delete')
         set_variant(self.btn_clear_datasets, 'danger')
-        row1.addWidget(self.btn_clear_datasets)
+        row.addWidget(self.btn_clear_datasets)
 
-        _data_label = QLabel('数据文件')
-        _data_label.setObjectName('textMuted')
-        row1.addWidget(_data_label)
         self.lbl_data_file = QLabel('未加载')
         self.lbl_data_file.setObjectName('textMuted')
-        row1.addWidget(self.lbl_data_file, 1)
+        self.lbl_data_file.setMinimumWidth(0)
+        # 空间不够时只压这个标签（文件名可省略、全文在 tooltip），
+        # 不再让按钮被挤扁。
+        self.lbl_data_file.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.lbl_data_file.setToolTip('当前数据集文件')
+        row.addWidget(self.lbl_data_file, 1)
 
-        row2.addStretch()
-
+        # 视图级动作：与数据动作同一行，右侧对齐（原先独占第二行）。
         self.btn_clear_overlay = QPushButton('清除叠加')
         self.btn_clear_overlay.clicked.connect(self.clear_overlay)
         set_button_icon(self.btn_clear_overlay, 'clear')
-        row2.addWidget(self.btn_clear_overlay)
+        set_variant(self.btn_clear_overlay, 'ghost')
 
         self.btn_export = QPushButton('导出图片')
         self.btn_export.setToolTip('把当前图保存为图片文件')
         self.btn_export.clicked.connect(self.export_current_plot)
         set_button_icon(self.btn_export, 'save')
         set_variant(self.btn_export, 'secondary')
-        row2.addWidget(self.btn_export)
 
         self.btn_reset = QPushButton('重置')
         self.btn_reset.clicked.connect(self.reset_view)
         set_button_icon(self.btn_reset, 'reload')
-        row2.addWidget(self.btn_reset)
 
-        outer.addLayout(row1)
-        outer.addLayout(row2)
+        for button in (self.btn_clear_overlay, self.btn_export, self.btn_reset):
+            button.setProperty('compact', 'true')
+            row.addWidget(button)
         return group
 
+
+    @staticmethod
+    def _dense_group(title):
+        """左栏组框：QSS 里 dense 变体收窄内边距，把宽度让给控件。"""
+        box = QGroupBox(title)
+        box.setProperty('dense', 'true')
+        return box
+
+    @staticmethod
+    def _form_label(text):
+        label = QLabel(text)
+        label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        return label
 
     def _create_left_panel(self):
         widget = QWidget()
         layout = QVBoxLayout(widget)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(8)
+        layout.setContentsMargins(SPACING_PX['sp4'], SPACING_PX['sp4'],
+                                 SPACING_PX['sp4'], SPACING_PX['sp4'])
+        layout.setSpacing(SPACING_PX['sp4'])
 
         # ===== 数据集列表 =====
-        dataset_group = QGroupBox('已加载数据集')
+        dataset_group = self._dense_group('已加载数据集')
         dataset_layout = QVBoxLayout(dataset_group)
+        dataset_layout.setContentsMargins(0, 0, 0, 0)
+        dataset_layout.setSpacing(SPACING_PX['sp2'])
 
         self.list_datasets = QListWidget()
         self.list_datasets.setMinimumHeight(72)
@@ -421,6 +441,8 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         dataset_layout.addWidget(self.list_datasets)
 
         dataset_btn_layout = QHBoxLayout()
+        dataset_btn_layout.setContentsMargins(0, 0, 0, 0)
+        dataset_btn_layout.setSpacing(SPACING_PX['sp2'])
         self.btn_set_active = QPushButton('设为当前')
         self.btn_set_active.clicked.connect(self.set_selected_dataset_active)
         set_button_icon(self.btn_set_active, 'apply')
@@ -434,31 +456,49 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
 
         layout.addWidget(dataset_group, 1)
 
-        # ===== 范围选择 =====
-        range_group = QGroupBox('数据范围 (采样点索引)')
-        range_outer = QVBoxLayout(range_group)
-        range_row1 = QHBoxLayout()
-        range_row2 = QHBoxLayout()
+        # ===== 数据范围 + 数据过滤（合并成一张表单）=====
+        # 原来两个组各 2 行、标签与控制宽度不一致、按钮单独一行且被拉宽；
+        # 现在统一成「标签右对齐 + 控件」栅格，按钮用流式布局跟在表尾。
+        range_group = self._dense_group('数据范围与过滤')
+        grid = QGridLayout(range_group)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(SPACING_PX['sp4'])
+        grid.setVerticalSpacing(SPACING_PX['sp2'])
 
-        range_row1.addWidget(QLabel('起始:'))
         self.spin_start = QSpinBox()
         self.spin_start.setRange(0, 999999)
         self.spin_start.setValue(0)
         self.spin_start.valueChanged.connect(self.on_range_changed)
-        range_row1.addWidget(self.spin_start)
 
-        range_row1.addWidget(QLabel('结束:'))
         self.spin_end = QSpinBox()
         self.spin_end.setRange(0, 999999)
         self.spin_end.setValue(0)
         self.spin_end.setSpecialValueText('末尾')
         self.spin_end.valueChanged.connect(self.on_range_changed)
-        range_row1.addWidget(self.spin_end)
 
-        range_row1.addWidget(QLabel('  总行数'))
-        self.lbl_total_rows = QLabel('0')
-        range_row1.addWidget(self.lbl_total_rows)
-        range_row1.addStretch()
+        grid.addWidget(self._form_label('起始'), 0, 0)
+        grid.addWidget(self.spin_start, 0, 1)
+        grid.addWidget(self._form_label('结束'), 0, 2)
+        grid.addWidget(self.spin_end, 0, 3)
+
+        self.combo_filter_col = QComboBox()
+        self.combo_filter_col.currentIndexChanged.connect(self.on_filter_col_changed)
+        self.lbl_total_rows = QLabel('共 0 行')
+        self.lbl_total_rows.setObjectName('textMuted')
+        grid.addWidget(self._form_label('过滤列'), 1, 0)
+        grid.addWidget(self.combo_filter_col, 1, 1, 1, 2)
+        grid.addWidget(self.lbl_total_rows, 1, 3, Qt.AlignRight | Qt.AlignVCenter)
+
+        self.edit_filter_min = QLineEdit()
+        self.edit_filter_min.setPlaceholderText('不限制')
+        self.edit_filter_max = QLineEdit()
+        self.edit_filter_max.setPlaceholderText('不限制')
+        grid.addWidget(self._form_label('最小值'), 2, 0)
+        grid.addWidget(self.edit_filter_min, 2, 1)
+        grid.addWidget(self._form_label('最大值'), 2, 2)
+        grid.addWidget(self.edit_filter_max, 2, 3)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
 
         self.btn_save_range = QPushButton('保存范围')
         self.btn_save_range.setToolTip('把当前采样点范围保存为预设')
@@ -471,88 +511,49 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         self.btn_refresh_plot.clicked.connect(self.redraw_current_range_plot)
         set_button_icon(self.btn_refresh_plot, 'refresh')
         set_variant(self.btn_refresh_plot, 'secondary')
-        range_row2.addWidget(self.btn_save_range)
-        range_row2.addWidget(self.btn_refresh_plot)
-        range_row2.addStretch()
-        range_outer.addLayout(range_row1)
-        range_outer.addLayout(range_row2)
-
-        layout.addWidget(range_group)
-
-        # ===== 数据过滤 =====
-        filter_group = QGroupBox('数据过滤 (按值筛选行)')
-        filter_outer = QVBoxLayout(filter_group)
-        filter_row1 = QHBoxLayout()
-        filter_row2 = QHBoxLayout()
-
-        filter_row1.addWidget(QLabel('列:'))
-        self.combo_filter_col = QComboBox()
-        self.combo_filter_col.setMinimumWidth(120)
-        self.combo_filter_col.currentIndexChanged.connect(self.on_filter_col_changed)
-        filter_row1.addWidget(self.combo_filter_col)
-
-        filter_row1.addWidget(QLabel('最小值:'))
-        self.edit_filter_min = QLineEdit()
-        self.edit_filter_min.setPlaceholderText('不限制')
-        self.edit_filter_min.setMaximumWidth(110)
-        filter_row1.addWidget(self.edit_filter_min)
-
-        filter_row1.addWidget(QLabel('最大值:'))
-        self.edit_filter_max = QLineEdit()
-        self.edit_filter_max.setPlaceholderText('不限制')
-        self.edit_filter_max.setMaximumWidth(110)
-        filter_row1.addWidget(self.edit_filter_max)
-        filter_row1.addStretch()
 
         self.btn_apply_filter = QPushButton('应用过滤')
         self.btn_apply_filter.clicked.connect(self.apply_filter)
         set_button_icon(self.btn_apply_filter, 'apply')
         set_variant(self.btn_apply_filter, 'secondary')
-        filter_row2.addWidget(self.btn_apply_filter)
 
         self.btn_clear_filter = QPushButton('清除过滤')
         self.btn_clear_filter.clicked.connect(self.clear_filter)
         set_button_icon(self.btn_clear_filter, 'clear')
         set_variant(self.btn_clear_filter, 'secondary')
-        filter_row2.addWidget(self.btn_clear_filter)
-        filter_row2.addStretch()
 
-        filter_outer.addLayout(filter_row1)
-        filter_outer.addLayout(filter_row2)
+        grid.addWidget(flow_row([
+            self.btn_save_range, self.btn_refresh_plot,
+            self.btn_apply_filter, self.btn_clear_filter,
+        ]), 3, 0, 1, 4)
 
-        layout.addWidget(filter_group)
+        layout.addWidget(range_group)
 
-        # ===== 列选择 =====
-        select_group = QGroupBox('选择要绘制的参数 (可多选)')
+        # ===== 参数与绘图项（原「选择要绘制的参数」+「当前绘图项」两组）=====
+        select_group = self._dense_group('参数与绘图项')
         select_layout = QVBoxLayout(select_group)
+        select_layout.setContentsMargins(0, 0, 0, 0)
+        select_layout.setSpacing(SPACING_PX['sp2'])
 
-        select_btn_layout = QHBoxLayout()
         self.btn_select_all = QPushButton('全选')
         self.btn_select_all.clicked.connect(self.select_all_columns)
         set_button_icon(self.btn_select_all, 'apply')
         set_variant(self.btn_select_all, 'ghost')
-        select_btn_layout.addWidget(self.btn_select_all)
 
         self.btn_deselect_all = QPushButton('全不选')
         self.btn_deselect_all.clicked.connect(self.deselect_all_columns)
         set_button_icon(self.btn_deselect_all, 'clear')
         set_variant(self.btn_deselect_all, 'ghost')
-        select_btn_layout.addWidget(self.btn_deselect_all)
 
         self.btn_add_to_plot = QPushButton('添加曲线')
         self.btn_add_to_plot.setToolTip('把勾选的参数加入当前图')
         self.btn_add_to_plot.clicked.connect(self.add_selected_to_plot)
         set_button_icon(self.btn_add_to_plot, 'play')
         set_variant(self.btn_add_to_plot, 'secondary')
-        select_btn_layout.addWidget(self.btn_add_to_plot)
-        select_btn_layout.addStretch()
 
-        # 绑定目标提示（曲线始终绑定到当前页签图，轻量标签不占整行）
-        self.lbl_plot_target = QLabel('绘制到: 图1')
-        self.lbl_plot_target.setObjectName('textMuted')
-        self.lbl_plot_target.setToolTip('添加的曲线始终绑定到当前页签图')
-        select_btn_layout.addWidget(self.lbl_plot_target)
-        select_layout.addLayout(select_btn_layout)
+        select_layout.addWidget(flow_row([
+            self.btn_select_all, self.btn_deselect_all, self.btn_add_to_plot,
+        ]))
 
         self.list_columns = QListWidget()
         self.list_columns.setSelectionMode(QAbstractItemView.MultiSelection)
@@ -560,38 +561,39 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         if hasattr(self.list_columns, 'setPlaceholderText'):
             self.list_columns.setPlaceholderText('加载列名后显示可绘制的参数')
         hug_list_height(self.list_columns)
-        select_layout.addWidget(self.list_columns)
+        select_layout.addWidget(self.list_columns, 1)
 
-        layout.addWidget(select_group, 2)
-
-        # ===== 当前绘图项列表 =====
-        plotlist_group = QGroupBox('当前绘图项')
-        plotlist_layout = QVBoxLayout(plotlist_group)
+        # 绑定目标提示（曲线始终绑定到当前页签图）
+        self.lbl_plot_target = QLabel('已加入当前图 · 绘制到: 图1')
+        self.lbl_plot_target.setObjectName('textMuted')
+        self.lbl_plot_target.setToolTip('添加的曲线始终绑定到当前页签图')
+        select_layout.addWidget(self.lbl_plot_target)
 
         self.list_plot_items = QListWidget()
         self.list_plot_items.setMinimumHeight(72)
         if hasattr(self.list_plot_items, 'setPlaceholderText'):
             self.list_plot_items.setPlaceholderText('尚未添加绘图项')
         hug_list_height(self.list_plot_items)
-        plotlist_layout.addWidget(self.list_plot_items)
+        select_layout.addWidget(self.list_plot_items, 1)
 
-        btn_remove_layout = QHBoxLayout()
         self.btn_remove_selected = QPushButton('移除选中')
         self.btn_remove_selected.clicked.connect(self.remove_selected_plot_item)
         set_button_icon(self.btn_remove_selected, 'delete')
         set_variant(self.btn_remove_selected, 'secondary')
-        btn_remove_layout.addWidget(self.btn_remove_selected)
 
         self.btn_clear_all_plots = QPushButton('清空全部')
         self.btn_clear_all_plots.clicked.connect(self.clear_all_plot_items)
         set_button_icon(self.btn_clear_all_plots, 'clear')
         set_variant(self.btn_clear_all_plots, 'danger')
-        btn_remove_layout.addWidget(self.btn_clear_all_plots)
-        btn_remove_layout.addStretch()
 
-        plotlist_layout.addLayout(btn_remove_layout)
+        select_layout.addWidget(flow_row([
+            self.btn_remove_selected, self.btn_clear_all_plots,
+        ]))
 
-        layout.addWidget(plotlist_group, 1)
+        layout.addWidget(select_group, 2)
+        # 右侧「绘图设置」组挂到这里（见 _create_right_panel）：绘图页签
+        # 需要完整高度，设置项属于配置，跟左栏一起滚动。
+        self._left_layout = layout
 
         # 侧栏滚动：窗口纵向不足时滚动而非压叠（最小尺寸以下会互相覆盖绘制）。
         scroll = QScrollArea()
@@ -605,6 +607,39 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
     def _create_right_panel(self):
         widget = QWidget()
         layout = QVBoxLayout(widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(SPACING_PX['sp2'])
+
+        # ---- 绘图操作条：一行、始终可见 ----
+        # 布局重置 v2：原来「绘图控制」是右栏底部的 3 行组框（实测 162px 高），
+        # 640 高窗口下把绘图页签挤到 174px、统计框与画布重叠。现在拆成
+        # 「操作条（常驻 1 行）」+「绘图设置（移入左栏配置区）」。
+        self.btn_new_plot = QPushButton('新建图')
+        self.btn_new_plot.clicked.connect(self.create_new_plot_view)
+        set_button_icon(self.btn_new_plot, 'file')
+
+        self.btn_remove_plot = QPushButton('删除图')
+        self.btn_remove_plot.setToolTip('删除当前图页签及其中的曲线')
+        self.btn_remove_plot.clicked.connect(self.remove_current_plot_view)
+        set_button_icon(self.btn_remove_plot, 'delete')
+        set_variant(self.btn_remove_plot, 'danger')
+
+        self.btn_plot = QPushButton('绘制')
+        self.btn_plot.setToolTip('按当前绘图项绘制曲线')
+        self.btn_plot.clicked.connect(self.plot_data)
+        set_button_icon(self.btn_plot, 'play')
+        set_variant(self.btn_plot, 'primary')
+
+        self.btn_overlay = QPushButton('叠加绘制')
+        self.btn_overlay.setToolTip('保留上一幅图，在其上追加当前曲线')
+        self.btn_overlay.clicked.connect(self.plot_data_overlay)
+        set_button_icon(self.btn_overlay, 'refresh')
+        set_variant(self.btn_overlay, 'secondary')
+
+        layout.addWidget(flow_row(
+            [self.btn_new_plot, self.btn_remove_plot,
+             self.btn_plot, self.btn_overlay],
+        ))
 
         # 多图页签
         self.plot_tabs = QTabWidget()
@@ -615,118 +650,100 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
             self.plot_tabs.tabMoved.connect(self._on_plot_tab_moved)
         layout.addWidget(self.plot_tabs, 1)
 
-        # 绘图控制（两行布局，避免控件最小宽度把窗口横向撑大）
-        ctrl_group = QGroupBox('绘图控制')
-        ctrl_outer = QVBoxLayout(ctrl_group)
-        ctrl_row1 = QHBoxLayout()
-        ctrl_row2 = QHBoxLayout()
-
-        self.btn_new_plot = QPushButton('新建图')
-        self.btn_new_plot.clicked.connect(self.create_new_plot_view)
-        set_button_icon(self.btn_new_plot, 'file')
-        ctrl_row1.addWidget(self.btn_new_plot)
-
-        self.btn_remove_plot = QPushButton('删除图')
-        self.btn_remove_plot.setToolTip('删除当前图页签及其中的曲线')
-        self.btn_remove_plot.clicked.connect(self.remove_current_plot_view)
-        set_button_icon(self.btn_remove_plot, 'delete')
-        set_variant(self.btn_remove_plot, 'danger')
-        ctrl_row1.addWidget(self.btn_remove_plot)
-
-        self.btn_plot = QPushButton('绘制')
-        self.btn_plot.setToolTip('按当前绘图项绘制曲线')
-        self.btn_plot.clicked.connect(self.plot_data)
-        set_button_icon(self.btn_plot, 'play')
-        set_variant(self.btn_plot, 'primary')
-        ctrl_row1.addWidget(self.btn_plot)
-
-        self.btn_overlay = QPushButton('叠加绘制')
-        self.btn_overlay.setToolTip('保留上一幅图，在其上追加当前曲线')
-        self.btn_overlay.clicked.connect(self.plot_data_overlay)
-        set_button_icon(self.btn_overlay, 'refresh')
-        set_variant(self.btn_overlay, 'secondary')
-        ctrl_row1.addWidget(self.btn_overlay)
+        # ---- 绘图设置：移入左栏（配置区），统一成「标签右对齐 + 控件」栅格 ----
+        settings_group = self._dense_group('绘图设置')
+        settings_layout = QVBoxLayout(settings_group)
+        settings_layout.setContentsMargins(0, 0, 0, 0)
+        settings_layout.setSpacing(SPACING_PX['sp2'])
+        settings_grid = QGridLayout()
+        settings_grid.setContentsMargins(0, 0, 0, 0)
+        settings_grid.setHorizontalSpacing(SPACING_PX['sp4'])
+        settings_grid.setVerticalSpacing(SPACING_PX['sp2'])
+        settings_layout.addLayout(settings_grid)
 
         self.chk_show_stats = QCheckBox('显示统计信息')
         self.chk_show_stats.setChecked(True)
-        ctrl_row2.addWidget(self.chk_show_stats)
-
         self.chk_grid = QCheckBox('网格')
         self.chk_grid.setChecked(True)
-        ctrl_row2.addWidget(self.chk_grid)
 
-        ctrl_row2.addWidget(QLabel('显示:'))
         self.combo_display_mode = QComboBox()
         self.combo_display_mode.addItems(['绘图', '表格'])
         self.combo_display_mode.setToolTip('同一数据可在曲线图与数据表格之间切换')
         self.combo_display_mode.currentIndexChanged.connect(self.on_display_mode_changed)
-        ctrl_row2.addWidget(self.combo_display_mode)
 
-        ctrl_row2.addWidget(QLabel('图片尺寸:'))
         self.combo_fig_size = QComboBox()
         self.combo_fig_size.addItems(list(FIG_SIZE_PRESETS))
         self.combo_fig_size.setToolTip('绘图区尺寸预设')
         self.combo_fig_size.currentIndexChanged.connect(self.on_figure_format_changed)
-        ctrl_row2.addWidget(self.combo_fig_size)
 
-        ctrl_row2.addWidget(QLabel('比例:'))
         self.combo_aspect = QComboBox()
         self.combo_aspect.addItems(list(ASPECT_PRESETS))
         self.combo_aspect.setToolTip('绘图区纵横比')
         self.combo_aspect.currentIndexChanged.connect(self.on_figure_format_changed)
-        ctrl_row2.addWidget(self.combo_aspect)
-
-        ctrl_row2.addStretch()
 
         # ---- 子图布局 + 联动（方案 A · 步骤 ②③）----
-        ctrl_row3 = QHBoxLayout()
-        ctrl_row3.addWidget(QLabel('子图行:'))
         self.spin_sub_rows = QSpinBox()
         self.spin_sub_rows.setRange(1, 4)
         self.spin_sub_rows.setValue(1)
         self.spin_sub_rows.setToolTip('子图网格行数（1~4）')
         self.spin_sub_rows.valueChanged.connect(self.on_subplot_layout_changed)
-        ctrl_row3.addWidget(self.spin_sub_rows)
 
-        ctrl_row3.addWidget(QLabel('列:'))
         self.spin_sub_cols = QSpinBox()
         self.spin_sub_cols.setRange(1, 4)
         self.spin_sub_cols.setValue(1)
         self.spin_sub_cols.setToolTip('子图网格列数（1~4）')
         self.spin_sub_cols.valueChanged.connect(self.on_subplot_layout_changed)
-        ctrl_row3.addWidget(self.spin_sub_cols)
 
         self.chk_sharex = QCheckBox('共享X')
         self.chk_sharex.setToolTip('同一 Figure 内子图共享 X 轴（缩放联动）')
         self.chk_sharex.toggled.connect(self.on_subplot_layout_changed)
-        ctrl_row3.addWidget(self.chk_sharex)
 
         self.chk_sharey = QCheckBox('共享Y')
         self.chk_sharey.setToolTip('同一 Figure 内子图共享 Y 轴')
         self.chk_sharey.toggled.connect(self.on_subplot_layout_changed)
-        ctrl_row3.addWidget(self.chk_sharey)
 
         self.chk_cross_link = QCheckBox('跨图联动')
         self.chk_cross_link.setToolTip(
             '开启后，各图页签（各 Figure）的缩放/平移范围同步；关闭则各图独立'
         )
         self.chk_cross_link.toggled.connect(self.on_cross_link_toggled)
-        ctrl_row3.addWidget(self.chk_cross_link)
 
-        ctrl_row3.addWidget(QLabel('分配:'))
         self.combo_subplot_mode = QComboBox()
         self.combo_subplot_mode.addItems(['轮转分配', '全部首格'])
         self.combo_subplot_mode.setToolTip(
             '轮转：曲线依次铺满子图；全部首格：多曲线叠在第一格（兼容旧行为）'
         )
         self.combo_subplot_mode.currentIndexChanged.connect(self.on_subplot_layout_changed)
-        ctrl_row3.addWidget(self.combo_subplot_mode)
-        ctrl_row3.addStretch()
 
-        ctrl_outer.addLayout(ctrl_row1)
-        ctrl_outer.addLayout(ctrl_row2)
-        ctrl_outer.addLayout(ctrl_row3)
-        layout.addWidget(ctrl_group)
+        settings_grid.addWidget(self._form_label('显示'), 0, 0)
+        settings_grid.addWidget(self.combo_display_mode, 0, 1)
+        settings_grid.addWidget(self._form_label('图片尺寸'), 0, 2)
+        settings_grid.addWidget(self.combo_fig_size, 0, 3)
+        settings_grid.addWidget(self._form_label('比例'), 1, 0)
+        settings_grid.addWidget(self.combo_aspect, 1, 1)
+        settings_grid.addWidget(self._form_label('分配'), 1, 2)
+        settings_grid.addWidget(self.combo_subplot_mode, 1, 3)
+
+        subplot_row = QWidget()
+        subplot_layout = QHBoxLayout(subplot_row)
+        subplot_layout.setContentsMargins(0, 0, 0, 0)
+        subplot_layout.setSpacing(SPACING_PX['sp2'])
+        subplot_layout.addWidget(self.spin_sub_rows)
+        subplot_layout.addWidget(QLabel('×'))
+        subplot_layout.addWidget(self.spin_sub_cols)
+        subplot_layout.addStretch(1)
+        settings_grid.addWidget(self._form_label('子图'), 2, 0)
+        settings_grid.addWidget(subplot_row, 2, 1, 1, 3)
+        settings_grid.setColumnStretch(1, 1)
+        settings_grid.setColumnStretch(3, 1)
+
+        settings_layout.addWidget(flow_row([
+            self.chk_show_stats, self.chk_grid,
+            self.chk_sharex, self.chk_sharey, self.chk_cross_link,
+        ]))
+
+        target_layout = getattr(self, '_left_layout', layout)
+        target_layout.addWidget(settings_group)
 
         # 默认创建 1 张图
         self._create_plot_view(name='图1', set_active=True)
@@ -869,7 +886,7 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         current_view_id = self._get_current_plot_view_id()
         view = self.plot_views.get(current_view_id) if current_view_id is not None else None
         name = view.name if view is not None else '图1'
-        self.lbl_plot_target.setText(f'绘制到: {name}')
+        self.lbl_plot_target.setText(f'已加入当前图 · 绘制到: {name}')
 
 
     def on_plot_tab_changed(self, idx):
@@ -1182,7 +1199,7 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
 
         n_rows, n_cols = dataset.df.shape
         set_elided_text(self.lbl_data_file, dataset.label)
-        self.lbl_total_rows.setText(str(n_rows))
+        self.lbl_total_rows.setText(f'共 {n_rows} 行')
 
         self.spin_start.blockSignals(True)
         self.spin_end.blockSignals(True)
@@ -1314,7 +1331,7 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
             self.list_columns.clear()
             self.combo_filter_col.clear()
             self.lbl_data_file.setText('未加载')
-            self.lbl_total_rows.setText('0')
+            self.lbl_total_rows.setText('共 0 行')
             for view in self.plot_views.values():
                 view.txt_stats.clear()
                 view.canvas.axes.clear()
@@ -1361,7 +1378,7 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         self.list_columns.clear()
         self.combo_filter_col.clear()
         self.lbl_data_file.setText('未加载')
-        self.lbl_total_rows.setText('0')
+        self.lbl_total_rows.setText('共 0 行')
         for view in self.plot_views.values():
             view.txt_stats.clear()
             view.canvas.axes.clear()

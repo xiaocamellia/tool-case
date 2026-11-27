@@ -31,7 +31,8 @@ from .ui_theme import (
     style_primary_button, style_warning_button,
 )
 from .ui_layout import (
-    ResponsiveSplitMixin, compact_nav_toolbar, fill_tooltip,
+    FlowLayout, ResponsiveSplitMixin, compact_nav_toolbar,
+    ensure_table_rows, fill_tooltip,
 )
 from .ui_result_card import PageHeader
 from .fmt import MISSING, num, num_fixed
@@ -98,8 +99,10 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
         )
         layout.addWidget(header)
 
-        # 控制栏
-        ctrl_layout = QHBoxLayout()
+        # 控制栏：13 个控件原先挤在一条 QHBoxLayout 里，页面最小宽被撑到
+        # 1010px（1024 窗口都放不下，控件互相挤压）。改为流式布局——
+        # 每个控件保持自身宽度，放不下自动换行。
+        ctrl_layout = FlowLayout()
         ctrl_layout.setSpacing(8)
         self.combo_template = QComboBox()
         self.combo_template.addItems(['均匀线阵 (ULA)', '均匀圆阵 (UCA)', '矩形面阵', 'L型阵列', '十字阵', '自定义'])
@@ -213,7 +216,6 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
         self.btn_edit_custom.clicked.connect(self._edit_custom_coords)
         self.btn_edit_custom.hide()
         ctrl_layout.addWidget(self.btn_edit_custom)
-        ctrl_layout.addStretch(1)
 
         layout.addLayout(ctrl_layout)
 
@@ -247,6 +249,9 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
         _header.setStretchLastSection(True)
         self.table.verticalHeader().setDefaultSectionSize(26)
         self.table.setAlternatingRowColors(True)
+        # 640 高窗口里表格会被压到 64px（连表头+2 行都放不下）：
+        # 只设**下限**（2 行），高度仍随窗口弹性变化。
+        ensure_table_rows(self.table, 2)
         self.table.itemChanged.connect(self._on_table_edit)
         left_layout.addWidget(QLabel('阵元坐标'))
         # AR-01: 坐标来源标签与恢复按钮

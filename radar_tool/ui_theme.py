@@ -242,6 +242,13 @@ SIZES_PX = {
     'tableRowH': 26,        # 表格数据行高
     'tableVisibleRows': 6,  # 表格默认可见行数（超出走自身滚动条，表头常驻）
     'btnMinW': 96,          # 工具栏按钮最小宽（窄屏换行防压扁）
+    'tableFitPad': 4,       # 表格限高的边框补偿（实测表头/行高之外的取整余量）
+    'collapsibleHeaderH': 32,  # 折叠区收起后的标题行高
+    'paneMaxW': 320,        # 配置栏默认上限
+    'contentMinW': 480,     # 主内容区最小宽（图表/结果）
+    'plotMinH': 320,        # 绘图画布最小高
+    'formMaxW': 560,        # 表单容器最大宽
+    'viewListW': 168,       # 多视图切换的左侧列表宽
     'emptyStateH': 120,     # 空态卡高度
     'homeCardH': 100,       # 首页工具卡高度
     'recentChipH': 60,      # 首页最近使用条高度
@@ -307,6 +314,13 @@ QWidget#pageHeader {
     min-height: $hPageHeader;
 }
 QLabel#pageTitle { color: $n900; }
+/* 页面说明条：只放一行说明 + 右侧操作；页面大标题由工作区栏承担。 */
+QWidget#pageInfoBar { background: transparent; border: none; }
+/* 结果卡标题与页标题同色系，但**不**参与“页面标题重复”审计：
+   pageTitle 的语义是页面级标题（由工作区栏唯一承担）。 */
+QLabel#resultCardTitle { color: $n900; }
+/* 结果区主标题（例如“校验结果摘要”）：字阶与页标题一致，但语义属于结果。 */
+QLabel#resultHeadline { color: $n900; }
 QLabel#pageSubtitle { color: $n600; }
 
 /* ---------- §4.3 组框 / 卡头 ---------- */
@@ -327,6 +341,18 @@ QGroupBox::title {
     color: $n800;
         }
 QGroupBox:disabled { color: $n500; }
+
+/* dense 变体：配置栏/左栏的小组框。标题带 16→12、内距收窄一半，
+   一页 5 个组框比标准变体省出约 60px 纵向空间。
+   只加不改：标准 QGroupBox 继续服务页面级大组框。 */
+QGroupBox[dense="true"] {
+    margin-top: $sp5;
+    padding: $sp2 $sp4 $sp4 $sp4;
+    }
+QGroupBox[dense="true"]::title {
+    left: $sp2;
+    padding: 0 $sp2;
+        }
 
 /* ---------- §4.7 按钮四变体（五态：default/hover/active/focus/disabled）---- */
 QPushButton {
@@ -964,6 +990,7 @@ _ROLE_FONTS = {
     'sectionTitle': ('fs15', False, True),
     'errorPageTitle': ('fs15', False, True),
     'resultCardTitle': ('fs14', False, True),
+    'resultHeadline': ('fs17', False, True),
     'resultValue': ('fs32', True, True),
     'resultUnit': ('fs14', False, False),
     'resultNote': ('fs12', False, False),

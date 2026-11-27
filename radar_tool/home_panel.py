@@ -555,6 +555,9 @@ class HomePanel(QWidget):
         # 内容区（滚动）
         scroll = QScrollArea()
         scroll.setObjectName('homeScroll')
+        # 首页是卡片墙，卡片数量/列数随窗口变化，整页滚动是产品语义；
+        # 工具页仍受“整页不滚动”约束（见 radar_tool/ui_audit.py A01）。
+        scroll.setProperty('pageScrollAllowed', True)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         self._content = QWidget()

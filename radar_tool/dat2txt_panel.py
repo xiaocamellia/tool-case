@@ -154,14 +154,11 @@ class Dat2TxtPanel(QWidget):
         root.setSpacing(8)
 
         heading = QHBoxLayout()
-        title_box = QVBoxLayout()
-        title = QLabel('DAT 导出 TXT')
-        title.setObjectName('pageTitle')
+        heading.setContentsMargins(0, 0, 0, 0)
+        # 页面标题由工作区栏唯一承担（I7），这里只留一行 muted 说明。
         subtitle = QLabel('雷达模拟器 .dat 定长帧 → GBK 文本（与成熟软件导出逐字节一致）')
         set_text_tone(subtitle, 'muted')
-        title_box.addWidget(title)
-        title_box.addWidget(subtitle)
-        heading.addLayout(title_box)
+        heading.addWidget(subtitle, 1)
         heading.addStretch()
         root.addLayout(heading)
 

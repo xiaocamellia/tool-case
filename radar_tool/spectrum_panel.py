@@ -35,10 +35,11 @@ from .errors import ValidationError, safe_exception_message
 from .logger import get_logger
 from .plotting import export_figure
 from .ui_layout import (
-    ResponsiveSplitMixin, compact_nav_toolbar, hug_list_height, sync_form_label_width,
+    ResponsiveSplitMixin, compact_nav_toolbar, flow_row, hug_list_height,
+    limit_input_widths, sync_form_label_width,
 )
 from .ui_theme import (
-    CHART_COLORS, make_font, set_button_icon, set_text_tone, set_prop,
+    SIZES_PX, CHART_COLORS, make_font, set_button_icon, set_text_tone, set_prop,
     style_primary_button,
 )
 from . import spectrum_core as core
@@ -215,21 +216,19 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
         root.setSpacing(8)
 
         heading = QHBoxLayout()
-        title_box = QVBoxLayout()
-        title = QLabel('频谱分析')
-        title.setObjectName('pageTitle')
+        heading.setContentsMargins(0, 0, 0, 0)
+        heading.setSpacing(8)
+        # 页面标题由工作区栏唯一承担（I7）；这里只留一行 muted 说明。
         subtitle = QLabel('任意列 FFT · 功率谱 · 瀑布图 · 小波 · 振荡与周期性跳点诊断')
         set_text_tone(subtitle, 'muted')
-        title_box.addWidget(title)
-        title_box.addWidget(subtitle)
-        heading.addLayout(title_box)
-        heading.addStretch(1)
+        subtitle.setWordWrap(True)
+        heading.addWidget(subtitle, 1)
         self.status_badge = QLabel('等待数据')
         self.status_badge.setAlignment(Qt.AlignCenter)
         self.status_badge.setMinimumWidth(120)
         self.status_badge.setObjectName('statusBadge')
         self._set_status('等待数据', 'idle')
-        heading.addWidget(self.status_badge)
+        heading.addWidget(self.status_badge, 0, Qt.AlignRight)
         root.addLayout(heading)
 
         splitter = QSplitter(Qt.Horizontal)
@@ -240,7 +239,13 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
         splitter.setStretchFactor(1, 2)
         self._splitter = splitter
         root.addWidget(splitter, 1)
+        # 主操作常驻：左栏在 640 高窗口下要滚动，「开始分析」原先在滚动区
+        # 底部、完全看不到。放到页脚固定一行，任何窗口高度都能点到。
+        root.addWidget(self._row_actions())
         sync_form_label_width(self)
+        # 控件下限统一压到 96px：QDoubleSpinBox 的 minimumSizeHint 会被
+        # 6 位小数 + 单位后缀撑到 278px，把左栏撑出横向滚动条。
+        limit_input_widths(self, min_width=SIZES_PX['ctrlMinW'])
 
     def _responsive_splits(self):
         return [(self._splitter, dict(weights=[1, 2], mins=[380, 460]))]
@@ -266,7 +271,6 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
         layout.addWidget(self._group_column_and_fs())
         layout.addWidget(self._group_method_params())
         layout.addWidget(self._group_advice())
-        layout.addLayout(self._row_actions())
         layout.addStretch(1)
         scroll.setWidget(container)
         return scroll
@@ -449,26 +453,28 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
         lay.addLayout(row)
         return box
 
-    def _row_actions(self) -> QHBoxLayout:
-        row = QHBoxLayout()
+    def _row_actions(self) -> QWidget:
+        # 4 个按钮原先同排 → 左栏最小宽被撑到 499px，1024 窗口下出横向
+        # 滚动条。改为流式布局：保持按钮自身宽度，放不下自动换行。
+        buttons = []
         self.btn_run = QPushButton('开始分析')
         style_primary_button(self.btn_run)
         set_button_icon(self.btn_run, 'play')
         self.btn_run.clicked.connect(lambda: self.run_analysis(all_methods=False))
-        row.addWidget(self.btn_run)
+        buttons.append(self.btn_run)
         self.btn_run_all = QPushButton('一键全分析')
         self.btn_run_all.clicked.connect(lambda: self.run_analysis(all_methods=True))
         set_button_icon(self.btn_run_all, 'reload')
-        row.addWidget(self.btn_run_all)
+        buttons.append(self.btn_run_all)
         self.btn_export_fig = QPushButton('导出当前图')
         self.btn_export_fig.clicked.connect(self.export_current_figure)
         set_button_icon(self.btn_export_fig, 'export')
-        row.addWidget(self.btn_export_fig)
+        buttons.append(self.btn_export_fig)
         self.btn_export_csv = QPushButton('导出谱数据')
         self.btn_export_csv.clicked.connect(self.export_spectrum_csv)
         set_button_icon(self.btn_export_csv, 'save')
-        row.addWidget(self.btn_export_csv)
-        return row
+        buttons.append(self.btn_export_csv)
+        return flow_row(buttons)
 
     def _create_result_area(self) -> QWidget:
         container = QWidget()

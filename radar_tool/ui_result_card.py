@@ -226,30 +226,32 @@ class KpiCard(QFrame):
 # ==========================================================================
 
 class PageHeader(QWidget):
-    """页面标题区（V2 §4.2）：标题 / 副标题 + 右侧操作区（至多 1 个 primary）。"""
+    """页面说明条：**页面标题由工作区栏唯一承担**（I7）。
+
+    原先这里渲染「大标题 + 副标题」两行，实测每个功能页顶部因此多出
+    ~44px，且与工作区栏的页面名重复。现在只保留一行 muted 说明文字 +
+    右侧操作区（至多 1 个 primary）。``title`` 参数保留：它不再渲染，
+    只用于 tooltip，避免调用方改写。
+    """
 
     def __init__(self, title='', subtitle='', parent=None):
         super().__init__(parent)
-        self.setObjectName('pageHeader')
-        self.setMinimumHeight(SIZES_PX['hPageHeader'])
+        self.setObjectName('pageInfoBar')
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(SPACING_PX['sp6'], 0, SPACING_PX['sp6'], 0)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACING_PX['sp4'])
 
-        text_col = QVBoxLayout()
-        text_col.setContentsMargins(0, 0, 0, 0)
-        text_col.setSpacing(0)
         self.title = QLabel(title)
         self.title.setObjectName('pageTitle')
+        # 不进入布局、不显示：避免和 ``workspaceTitle`` 重复（审计 A09/I7）。
+        self.title.setVisible(False)
         self.subtitle = QLabel(subtitle or '')
         self.subtitle.setObjectName('pageSubtitle')
+        self.subtitle.setWordWrap(True)
         self.subtitle.setVisible(bool(subtitle))
-        text_col.addStretch(1)
-        text_col.addWidget(self.title)
-        text_col.addWidget(self.subtitle)
-        text_col.addStretch(1)
-        layout.addLayout(text_col)
-        layout.addStretch(1)
+        layout.addWidget(self.subtitle, 1)
+        if title or subtitle:
+            self.setToolTip(f'{title}：{subtitle}' if title and subtitle else (title or subtitle))
 
         self._actions = QHBoxLayout()
         self._actions.setContentsMargins(0, 0, 0, 0)

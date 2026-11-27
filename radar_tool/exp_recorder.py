@@ -242,9 +242,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         action_layout = QHBoxLayout()
         action_layout.setContentsMargins(0, 0, 0, 0)
         action_layout.setSpacing(SPACING_PX['sp2'])
-        lbl_title = QLabel('试验记录助手')
-        lbl_title.setObjectName('pageTitle')
-        top_layout.addWidget(lbl_title)
+        # 页面标题由工作区栏唯一承担（I7），面板内不再重复大标题。
 
         self.btn_new_project = QPushButton('新建项目')
         self.btn_new_project.clicked.connect(self._new_project)

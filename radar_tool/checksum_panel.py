@@ -42,8 +42,9 @@ from .checksum_core import (
 )
 from .errors import ValidationError, safe_exception_message
 from .logger import get_logger
-from .ui_layout import ResponsiveSplitMixin, sync_form_label_width
+from .ui_layout import ResponsiveSplitMixin, bounded_scroll, sync_form_label_width
 from .ui_theme import (
+    SPACING_PX,
     make_font,
     set_button_icon,
     set_prop,
@@ -78,21 +79,20 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
         root.setSpacing(8)
 
         heading = QHBoxLayout()
-        title_box = QVBoxLayout()
-        title = QLabel("校验计算")
-        title.setObjectName("pageTitle")
+        heading.setContentsMargins(0, 0, 0, 0)
+        heading.setSpacing(SPACING_PX['sp4'])
+        # 布局重置 v2：页面标题由工作区栏唯一承担（I7），面板里不再重复
+        # 大标题——顺带把 640 高窗口的宝贵纵向空间让给内容。副标题保留，
+        # 用一行 muted 说明替代原来的"标题 + 副标题"两块。
         subtitle = QLabel("主流校验算法 · 多进制输入输出 · 方案保存与改后重算")
         set_text_tone(subtitle, "muted")
-        title_box.addWidget(title)
-        title_box.addWidget(subtitle)
-        heading.addLayout(title_box)
-        heading.addStretch(1)
+        heading.addWidget(subtitle, 1)
         self.status_badge = QLabel("等待输入")
         self.status_badge.setAlignment(Qt.AlignCenter)
         self.status_badge.setMinimumWidth(120)
         self.status_badge.setObjectName("statusBadge")
         self._set_status("等待输入", "idle")
-        heading.addWidget(self.status_badge)
+        heading.addWidget(self.status_badge, 0, Qt.AlignRight)
         root.addLayout(heading)
 
         splitter = QSplitter(Qt.Horizontal)
@@ -103,6 +103,9 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
         splitter.setStretchFactor(1, 2)
         self._splitter = splitter
         root.addWidget(splitter, 1)
+        # 主操作常驻：左栏在 640 高窗口下要滚动，「计算校验」原先在滚动区
+        # 底部、看不见。放到页脚固定一行。
+        root.addLayout(self._calc_row)
         sync_form_label_width(self)
 
     def _responsive_splits(self):
@@ -177,20 +180,23 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
         data_form.addRow("输出进制:", self.output_base_combo)
         layout.addWidget(data_box)
 
-        action_box = QGroupBox("计算与方案")
+        action_box = QGroupBox("方案管理")
         action_layout = QVBoxLayout(action_box)
 
+        # 「计算校验 / 清空数据」是页面主操作（见 _init_ui 的页脚固定行）。
         calc_row = QHBoxLayout()
+        calc_row.setContentsMargins(0, 0, 0, 0)
         self.calc_button = QPushButton("计算校验")
         style_primary_button(self.calc_button)
         set_button_icon(self.calc_button, "reload")
         self.calc_button.clicked.connect(self._calculate)
-        calc_row.addWidget(self.calc_button, 1)
+        calc_row.addWidget(self.calc_button)
 
         self.clear_button = QPushButton("清空数据")
         self.clear_button.clicked.connect(self._clear_data)
         calc_row.addWidget(self.clear_button)
-        action_layout.addLayout(calc_row)
+        calc_row.addStretch(1)
+        self._calc_row = calc_row
 
         preset_row = QHBoxLayout()
         self.save_button = QPushButton("保存方案")
@@ -227,7 +233,9 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
 
         layout.addWidget(action_box)
         layout.addStretch(1)
-        return container
+        # 640 高窗口下左栏三组内容必然超出：给这一栏有界滚动（boundedPane），
+        # 而不是让 QVBoxLayout 把按钮/列表挤到互相重叠。
+        return bounded_scroll(container, min_width=360, max_width=540)
 
     def _create_result_area(self) -> QWidget:
         container = QWidget()
@@ -239,7 +247,9 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
 
         self.result_summary = QLabel("尚未计算")
         self.result_summary.setWordWrap(True)
-        self.result_summary.setObjectName("pageTitle")
+        # 结果摘要不是页面标题（页面标题只在工作区栏出现），改用结果区
+        # 语义角色，字阶保持 fs17 加粗不变。
+        self.result_summary.setObjectName("resultHeadline")
         result_layout.addWidget(self.result_summary)
 
         grid = QGridLayout()

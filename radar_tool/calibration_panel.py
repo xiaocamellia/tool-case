@@ -188,9 +188,8 @@ class CalibrationPanel(QWidget, ResponsiveSplitMixin):
         root.setSpacing(SPACING_PX['sp4'])
 
         toolbar = QHBoxLayout()
-        title = QLabel('测向校正自动化')
-        title.setObjectName('pageTitle')
-        toolbar.addWidget(title)
+        toolbar.setContentsMargins(0, 0, 0, 0)
+        # 页面标题由工作区栏唯一承担（I7），不再在面板里重复。
         toolbar.addStretch()
 
         self.btn_run = QPushButton('开始校正')

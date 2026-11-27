@@ -34,9 +34,10 @@ from .logger import get_logger
 from .ui_theme import set_button_icon, style_primary_button
 from .ui_theme import SPACING_PX, SIZES_PX
 from .ui_layout import (
-    ResponsiveSplitMixin, compact_nav_toolbar, fit_columns_to_content,
-    fill_tooltip, split_panes, sync_form_label_width,
+    FlowLayout, ResponsiveSplitMixin, compact_combo, compact_nav_toolbar,
+    fit_columns_to_content, fill_tooltip, split_panes, sync_form_label_width,
 )
+from .ui_containers import ViewSwitcher
 
 logger = get_logger('compare_analysis')
 
@@ -106,7 +107,11 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         left_layout.addWidget(self._create_compare_alignment_group())
         left_layout.addStretch(1)
         left_scroll.setWidget(left)
-        left_scroll.setMinimumWidth(480)
+        # 布局重置 v2：对齐参数是 4 列栅格（标签+控件 ×2），实测最小宽
+        # 超过 480；480 的栏宽会把同排控件压到互相重叠（A05）。左栏最小宽
+        # 提到 570（映射表 5 列 + 对齐 4 列都放得下），1024 窗口下
+        # 570+420+handle 仍在可用宽内。
+        left_scroll.setMinimumWidth(570)
         self.compare_left_scroll = left_scroll
         self.compare_left_panel = left
 
@@ -120,6 +125,8 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         # 两栏都不压缩，反把内容推出视口并出 283px 横向滚动条。
         # 改为按可用宽度与权重实时分配（见 _initialize_compare_splitter_sizes）。
         root.addWidget(splitter, 1)
+        if getattr(self, '_compare_actions_bar', None) is not None:
+            root.addWidget(self._compare_actions_bar)
         QTimer.singleShot(0, self._initialize_compare_splitter_sizes)
 
         self._refresh_compare_column_combos()
@@ -139,7 +146,7 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         # 布局重构：原实现按「目标左宽 max(700, ...)」硬算，与最小宽 520 冲突
         # （窄窗时 700 不可满足即退化出横向滚动条）。改用统一的 split_panes
         # 比例 + 最小宽算法。
-        split_panes(splitter, weights=[3, 2], mins=[480, 420])
+        split_panes(splitter, weights=[3, 2], mins=[570, 420])
 
     def _create_compare_data_group(self):
         group = QGroupBox('数据导入')
@@ -201,7 +208,7 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         self.spin_cmp_radar_existing.setDecimals(3)
         self.spin_cmp_radar_existing.setValue(128.0)
         self.spin_cmp_radar_existing.setSuffix(' ms')
-        self.spin_cmp_radar_existing.setMaximumWidth(150)
+        self.spin_cmp_radar_existing.setMaximumWidth(128)
         self.spin_cmp_radar_existing.setToolTip('作者雷达数据的采样间隔')
         self.spin_cmp_radar_existing.valueChanged.connect(self._invalidate_compare_result)
         layout.addWidget(self.spin_cmp_radar_existing, 1, 1)
@@ -212,7 +219,7 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         self.spin_cmp_gps_existing.setDecimals(3)
         self.spin_cmp_gps_existing.setValue(256.0)
         self.spin_cmp_gps_existing.setSuffix(' ms')
-        self.spin_cmp_gps_existing.setMaximumWidth(150)
+        self.spin_cmp_gps_existing.setMaximumWidth(128)
         self.spin_cmp_gps_existing.setToolTip('作者 GPS 数据的采样间隔（GPS 时间来源为“帧率”时使用）')
         self.spin_cmp_gps_existing.valueChanged.connect(self._invalidate_compare_result)
         layout.addWidget(self.spin_cmp_gps_existing, 1, 3)
@@ -223,7 +230,7 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         self.spin_cmp_radar_target.setDecimals(3)
         self.spin_cmp_radar_target.setValue(128.0)
         self.spin_cmp_radar_target.setSuffix(' ms')
-        self.spin_cmp_radar_target.setMaximumWidth(150)
+        self.spin_cmp_radar_target.setMaximumWidth(128)
         self.spin_cmp_radar_target.setToolTip('雷达重采样目标间隔；默认等于现有帧率（不重采样）')
         self.spin_cmp_radar_target.valueChanged.connect(self._invalidate_compare_result)
         layout.addWidget(self.spin_cmp_radar_target, 2, 1)
@@ -234,7 +241,7 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         self.spin_cmp_gps_target.setDecimals(3)
         self.spin_cmp_gps_target.setValue(128.0)
         self.spin_cmp_gps_target.setSuffix(' ms')
-        self.spin_cmp_gps_target.setMaximumWidth(150)
+        self.spin_cmp_gps_target.setMaximumWidth(128)
         self.spin_cmp_gps_target.setToolTip('GPS 重采样目标间隔；默认等于雷达目标帧率')
         self.spin_cmp_gps_target.valueChanged.connect(self._invalidate_compare_result)
         layout.addWidget(self.spin_cmp_gps_target, 2, 3)
@@ -285,7 +292,7 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         self.spin_cmp_manual_offset.setRange(-1e9, 1e9)
         self.spin_cmp_manual_offset.setDecimals(3)
         self.spin_cmp_manual_offset.setSuffix(' ms')
-        self.spin_cmp_manual_offset.setMaximumWidth(150)
+        self.spin_cmp_manual_offset.setMaximumWidth(128)
         self.spin_cmp_manual_offset.setToolTip('正值表示将真值时间轴向后平移')
         self.spin_cmp_manual_offset.valueChanged.connect(self._invalidate_compare_result)
         layout.addWidget(self.spin_cmp_manual_offset, 5, 3)
@@ -329,16 +336,18 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         self.spin_cmp_outlier_threshold.setDecimals(6)
         self.spin_cmp_outlier_threshold.setValue(0.0)
         self.spin_cmp_outlier_threshold.setSpecialValueText('自动 MAD')
-        self.spin_cmp_outlier_threshold.setMaximumWidth(150)
+        self.spin_cmp_outlier_threshold.setMaximumWidth(128)
         self.spin_cmp_outlier_threshold.setToolTip('按参考维度的粗对齐差值识别野点；0 使用 6 倍 MAD 自动阈值')
         self.spin_cmp_outlier_threshold.valueChanged.connect(self._on_outlier_threshold_changed)
         layout.addWidget(self.spin_cmp_outlier_threshold, 7, 3)
 
         self.compare_additional_outlier_settings = {}
         actions = QWidget()
-        actions_layout = QGridLayout(actions)
-        actions_layout.setContentsMargins(0, 0, 0, 0)
-        actions_layout.setVerticalSpacing(SPACING_PX['sp2'])
+        # 主操作常驻：左栏在 640 高窗口下要滚动 1200+px，「第 1 步：粗对齐」
+        # 等关键按钮原先埋在滚动区里。改为页面底部固定一行（见页面组装处）。
+        # 用流式布局：按钮保持自身宽度，窄窗口自动换行，不再被均分成巨宽条。
+        actions_layout = FlowLayout(actions)
+        actions_layout.setSpacing(SPACING_PX['sp2'])
         self.btn_cmp_outlier_dimensions = QPushButton('设置备选维度')
         self.btn_cmp_outlier_dimensions.clicked.connect(
             self.configure_compare_outlier_dimensions
@@ -347,46 +356,46 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
             '从已启用的复核维度中选择多个维度联合剔除野点'
         )
         set_button_icon(self.btn_cmp_outlier_dimensions, 'apply')
-        # 布局重构：操作区 6 个按钮 + 状态标签横排，minSH 达 735px，
-        # 是左栏 793px 最小宽的主因（1024 宽窗口下左栏放不下 → 横向滚动）。
-        # 改为 2 列窄网格：按钮列固定 2 列换行，状态标签单独一行。
-        # 文案 / 图标 / 变体 / 信号连接 / enabled 状态一律不变。
-        actions_layout.setHorizontalSpacing(SPACING_PX['sp2'])
-        actions_layout.addWidget(self.btn_cmp_outlier_dimensions, 0, 0)
-        self.lbl_cmp_outlier_dimensions = QLabel('备选: 未启用')
-        set_text_tone(self.lbl_cmp_outlier_dimensions, '')
-        self.lbl_cmp_outlier_dimensions.setToolTip(
-            '任一启用维度判为野点，均同步剔除雷达与对应 GPS 点'
-        )
-        actions_layout.addWidget(self.lbl_cmp_outlier_dimensions, 2, 2, 1, 2)
-        self._refresh_compare_additional_outlier_options()
+
         self.btn_cmp_run = QPushButton('第 1 步：粗对齐')
         self.btn_cmp_run.clicked.connect(self.run_compare_coarse_alignment)
         set_button_icon(self.btn_cmp_run, 'play')
         style_primary_button(self.btn_cmp_run)
-        actions_layout.addWidget(self.btn_cmp_run, 1, 0)
+
         self.btn_cmp_run_fine = QPushButton('第 2 步：精对齐')
         self.btn_cmp_run_fine.clicked.connect(self.run_compare_fine_alignment)
         self.btn_cmp_run_fine.setEnabled(False)
         set_button_icon(self.btn_cmp_run_fine, 'play')
         style_primary_button(self.btn_cmp_run_fine)
-        actions_layout.addWidget(self.btn_cmp_run_fine, 1, 1)
+
         # TR-01: 一键填充
         self._bias_fill_snapshot = None
         self.btn_cmp_auto_fill = QPushButton('用平均差值一键填充')
         self.btn_cmp_auto_fill.clicked.connect(self._fill_bias_from_mean_error)
         self.btn_cmp_auto_fill.setEnabled(False)
-        actions_layout.addWidget(self.btn_cmp_auto_fill, 1, 2)
+
         self.btn_cmp_undo_fill = QPushButton('撤销填充')
         self.btn_cmp_undo_fill.clicked.connect(self._undo_bias_fill)
         self.btn_cmp_undo_fill.setEnabled(False)
-        actions_layout.addWidget(self.btn_cmp_undo_fill, 1, 3)
+
         self.btn_cmp_export = QPushButton('导出完整批次')
         self.btn_cmp_export.clicked.connect(self.export_compare_result)
         self.btn_cmp_export.setEnabled(False)
         set_button_icon(self.btn_cmp_export, 'save')
-        actions_layout.addWidget(self.btn_cmp_export, 2, 1)
-        layout.addWidget(actions, 8, 0, 1, 4)
+
+        self.lbl_cmp_outlier_dimensions = QLabel('备选: 未启用')
+        set_text_tone(self.lbl_cmp_outlier_dimensions, '')
+        self.lbl_cmp_outlier_dimensions.setToolTip(
+            '任一启用维度判为野点，均同步剔除雷达与对应 GPS 点'
+        )
+        self._refresh_compare_additional_outlier_options()
+
+        for widget in (self.btn_cmp_run, self.btn_cmp_run_fine,
+                       self.btn_cmp_export, self.btn_cmp_auto_fill,
+                       self.btn_cmp_undo_fill, self.btn_cmp_outlier_dimensions,
+                       self.lbl_cmp_outlier_dimensions):
+            actions_layout.addWidget(widget)
+        self._compare_actions_bar = actions
 
         self.lbl_cmp_stat_radar_original = QLabel('雷达原始: 0 点')
         self.lbl_cmp_stat_radar_filtered = QLabel('雷达过滤后: 0 点')
@@ -397,7 +406,9 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         self.lbl_cmp_stat_alignment_valid = QLabel('GPS 对齐后有效: --')
         self.lbl_cmp_stat_paired = QLabel('精对齐同步保留: --')
         set_text_tone(self.lbl_cmp_stat_alignment_valid, '')
-        layout.addWidget(self.lbl_cmp_stat_alignment_valid, 9, 2, 1, 2)
+        # 布局重置 v2：原先「GPS 对齐后有效」与循环里的「雷达过滤后」被加到
+        # **同一个栅格单元 (9,2)**，两个标签互相重叠 269px。改为独占一行。
+        layout.addWidget(self.lbl_cmp_stat_alignment_valid, 12, 0, 1, 4)
         for row, column, column_span, label in (
             (9, 0, 2, self.lbl_cmp_stat_radar_original),
             (9, 2, 2, self.lbl_cmp_stat_radar_filtered),
@@ -466,45 +477,48 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         group = QGroupBox('复核项目与字段映射')
         self.group_cmp_mapping = group
         layout = QGridLayout(group)
-        layout.setContentsMargins(12, 6, 12, 6)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setHorizontalSpacing(SPACING_PX['sp2'])
         layout.setVerticalSpacing(SPACING_PX['sp2'])
-        # 布局重构：原 5 列（复核项目 / 雷达字段 / GPS 字段 / 雷达修正 /
-        # GPS 修正），两个偏差修正 SpinBox 列的 minimumSizeHint 各 291px，
-        # 使本组最小宽达 622px。改为 3 列 + 「修正」列内两框并排（同一格），
-        # 组最小宽降到 ~430px。
-        # 表头文案、控件顺序、信号连接一律不变。
-        for column, text in enumerate(('复核项目', '雷达字段', 'GPS 字段', '修正')):
+        # 布局重置 v2：原实现把两个「修正」SpinBox 放进每个指标行的**下一行**
+        # （row+2 跨 2 列），而下一个指标的字段框仍在 row+1——两行重叠，
+        # 实测 6 处 _CompactDoubleSpinBox ↔ QComboBox 互相压 150×30px。
+        # 改为每个指标独占一行 5 列（复核项目 / 雷达字段 / GPS 字段 /
+        # 雷达修正 / GPS 修正）：行数不变，只把重叠的两框摊到同一行的两列。
+        for column, text in enumerate(('复核项目', '雷达字段', 'GPS 字段')):
             header = QLabel(text)
             set_text_tone(header, 'muted')
             layout.addWidget(header, 0, column)
+        bias_header = QLabel('修正')
+        set_text_tone(bias_header, 'muted')
+        layout.addWidget(bias_header, 0, 3, 1, 2)
         self.compare_mapping_widgets = {}
         for row, metric in enumerate(METRIC_DEFINITIONS):
-            enabled = QCheckBox(f"{metric['label']} ({metric['unit']})")
+            # 单位用紧凑写法（“方位角 deg”而非“方位角 (deg)”）：这一列在
+            # 570px 左栏里是最宽的一项，括号写法多占 ~60px 会把 5 列栅格
+            # 顶出视口、右侧修正框被裁。文案含义不变，单位仍然可见。
+            enabled = QCheckBox(f"{metric['label']} {metric['unit']}")
             enabled.setToolTip(f"启用或停用{metric['label']}真值复核")
             radar_combo = QComboBox()
             truth_combo = QComboBox()
+            # 字段名较长（如“雷达方位角”），默认 minimumSizeHint 按最长选项
+            # 撑到 226px；压到 4 字符宽后 5 列栅格在 560 栏宽下放得下。
+            compact_combo(radar_combo, min_chars=3)
+            compact_combo(truth_combo, min_chars=3)
             radar_bias = self._make_bias_spin(metric['unit'])
             truth_bias = self._make_bias_spin(metric['unit'])
             radar_bias.setToolTip(
-                '仅在精对齐中应用。粗对齐差值定义为“雷达 - GPS”，'
-                '校零时通常输入该平均差值的相反数。'
+                f'单位：{metric["unit"]}。仅在精对齐中应用。'
+                '粗对齐差值定义为“雷达 - GPS”，校零时通常输入该平均差值的相反数。'
             )
-            truth_bias.setToolTip('仅在精对齐中应用到 GPS 真值。')
+            truth_bias.setToolTip(
+                f'单位：{metric["unit"]}。仅在精对齐中应用到 GPS 真值。'
+            )
             layout.addWidget(enabled, row + 1, 0)
             layout.addWidget(radar_combo, row + 1, 1)
             layout.addWidget(truth_combo, row + 1, 2)
-            # 两个偏差修正框并入「修正」列的下一行（同一格内横排），
-            # 避免两个 291px 的 SpinBox 各占一列把整组撑到 622px。
-            # 修正框与本行同格（不额外占行）：放在第 3 列。
-            # 该组因此保持 4 行高（原为 4 行），1080 高窗口下左栏仍完整显示。
-            # 修正框并入「修正」列的下一行（同一格内横排两个 SpinBox），
-            # 避免两个 291px 的 SpinBox 各占一列把整组撑到 620px。
-            bias_row = QHBoxLayout()
-            bias_row.setContentsMargins(0, 0, 0, 0)
-            bias_row.setSpacing(SPACING_PX['sp2'])
-            bias_row.addWidget(radar_bias)
-            bias_row.addWidget(truth_bias)
-            layout.addLayout(bias_row, row + 2, 1, 1, 2)
+            layout.addWidget(radar_bias, row + 1, 3)
+            layout.addWidget(truth_bias, row + 1, 4)
             self.compare_mapping_widgets[metric['key']] = {
                 'row': row, 'enabled': enabled, 'radar': radar_combo, 'truth': truth_combo,
                 'radar_bias': radar_bias, 'truth_bias': truth_bias,
@@ -527,11 +541,15 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
     def _make_bias_spin(unit):
         spin = _CompactDoubleSpinBox()
         spin.setRange(-1e9, 1e9)
-        spin.setDecimals(6)
+        # 3 位小数足够表达 mm / 0.001° / 1ms 级偏差；6 位会把 88px 的
+        # 修正框撑到只能看到“0.00000”被裁一半。
+        spin.setDecimals(3)
         spin.setSingleStep(0.1)
-        spin.setSuffix(f' {unit}')
+        # 单位不写进后缀：行首的「距离 (m)」已经标了单位，重复后缀会把
+        # 88px 的窄框再挤掉每个数字的后半截。
+        spin.setToolTip(f'单位：{unit}')
         spin.setMinimumWidth(88)
-        spin.setMaximumWidth(150)
+        spin.setMaximumWidth(88)
         return spin
 
     def _compare_rate_widgets(self):
@@ -622,7 +640,10 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         self.btn_cmp_undo_fill.setEnabled(False)
 
     def _create_compare_result_tabs(self):
-        self.tabs_cmp_results = QTabWidget()
+        # 布局重置 v2：10 个页签在 1280 宽的右栏（559px）里需要 908px，
+        # 3 个视图被 QTabBar 藏进滚动箭头。右侧栏是窄栏，改用
+        # ViewSwitcher：宽栏左侧列表、窄栏顶部下拉，10 项全部可达。
+        self.tabs_cmp_results = ViewSwitcher()
         self.compare_figures = {}
         self.compare_canvases = {}
         for key, title in (

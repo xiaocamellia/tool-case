@@ -992,6 +992,6 @@ grep -rn --exclude-dir=__pycache__ $'\u3000\|\u200b' radar_tool/*.py
 
 - 全量测试：`242 passed, 1 skipped`（跳过项为 Windows symlink 权限 `[WinError 1314]`，与代码无关）。
   首次运行时出现的 31 个 `PermissionError` 全部发生在 pytest 的 `tmp_path` fixture 阶段，根因是系统
-  临时目录 `C:\Users\...\AppData\Local\Temp\pytest-of-20693` 拒绝访问，改用 `--basetemp` 后消失。
+  临时目录 `C:\Users\...\AppData\Local\Temp\pytest-of-<USER>` 拒绝访问，改用 `--basetemp` 后消失。
 - 截图：`var/design_shots_v3/` 共 18 张（两档 × 9 页），05 页均带真实计算结果，用于核对主值/单位/参数表。
 - 三项验收 grep：内联 `setStyleSheet` = 0、令牌外 `#RRGGBB` = 0、U+2212 = 0。
