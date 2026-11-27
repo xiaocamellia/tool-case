@@ -36,10 +36,12 @@ from PyQt5.QtWidgets import (
 # 设计令牌（唯一真源）
 # ==========================================================================
 
-#: 字体族：中文/混排 与 纯数值（等宽）分开声明。QSS 不再承担字体
-#: （高 DPI 下 pt/样式表字体走模糊渲染路径，见 QTBUG-72734），
-#: 字体唯一落点是 :func:`make_font` / :func:`apply_role_font`。
-FONT_CJK = ['Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC']
+#: 字体族：西文/数字首选 Segoe UI（Windows 程序标准字体，2026-11-27 用户
+#: 五候选实拍对比后选定），CJK 逐字回退雅黑；纯数值（等宽）单独声明。
+#: QSS 不再承担字体（高 DPI 下 pt/样式表字体走模糊渲染路径，见
+#: QTBUG-72734），字体唯一落点是 :func:`make_font` / :func:`apply_role_font`。
+FONT_UI = ['Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei',
+           'PingFang SC', 'Noto Sans CJK SC']
 FONT_MONO = ['Cascadia Mono', 'Consolas', 'JetBrains Mono', 'DejaVu Sans Mono']
 
 #: UI 视觉规范 V2 浅色令牌。QSS 字阶使用规范指定的磅值；
@@ -204,15 +206,25 @@ def font_px(size):
 
 
 def make_font(size='fs13', *, mono=False, bold=False):
-    """构造界面字体：整数像素 + 竖直 hinting（CJK 小字号更实）。
+    """构造界面字体：Segoe UI 西文 + 雅黑中文，整数像素 + 默认 hinting。
 
     ``size`` 取 :data:`FONT_SIZES_PX` 键名或磅值/像素数值；``mono`` 切等宽族。
+    字族走 :data:`FONT_UI`（西文 Segoe UI 领排、CJK 逐字回退雅黑，2026-11-27
+    五候选真实屏幕实拍对比后由用户选定；Segoe UI 西文比雅黑拉丁更窄，
+    文本度量变化由 ui_audit 实测预算兜底）。
+
+    hinting 用 ``PreferDefaultHinting`` 而不是竖直 hinting：实测（真实屏幕
+    PrintWindow 抓取 @175% 缩放，拉普拉斯方差）YaHei UI 13px 在
+    ``PreferVerticalHinting`` 下锐度 2782，切默认 hinting 后 16245（5.8 倍），
+    "发虚"即源于此；而同字族下 YaHei / Segoe 两种 hinting 差异 <10%，
+    说明竖直 hinting 与 YaHei UI 的字形栅格化相性差。字号与字族不变，
+    文本度量（宽度/行高）不受 hinting 影响，布局预算继续有效。
     """
     font = QFont()
-    font.setFamilies(list(FONT_MONO if mono else FONT_CJK))
+    font.setFamilies(list(FONT_MONO if mono else FONT_UI))
     font.setPixelSize(font_px(size))
     font.setWeight(QFont.Bold if bold else QFont.Normal)
-    font.setHintingPreference(QFont.PreferVerticalHinting)
+    font.setHintingPreference(QFont.PreferDefaultHinting)
     return font
 
 

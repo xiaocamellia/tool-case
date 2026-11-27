@@ -62,8 +62,17 @@ def test_make_font_is_integer_pixel_with_hinting():
     font = make_font('fs13', mono=True)
     assert font.pixelSize() == 13
     assert font.bold() is False
-    assert font.hintingPreference() == QFont.PreferVerticalHinting
+    # PreferDefaultHinting：实测 @175% 真实屏幕，竖直 hinting 与 YaHei UI
+    # 相性差导致发虚（锐度 2782 vs 16245）；文本度量不受 hinting 影响。
+    assert font.hintingPreference() == QFont.PreferDefaultHinting
     assert make_font('fs17', bold=True).bold() is True
+
+
+def test_ui_font_family_is_segoe_then_cjk_fallback():
+    # 2026-11-27 用户选定：西文/数字 Segoe UI 领排，CJK 逐字回退雅黑。
+    fams = make_font('fs13').families()
+    assert fams[0] == 'Segoe UI'
+    assert 'Microsoft YaHei UI' in fams
 
 
 def test_named_roles_get_integer_pixel_fonts(app):

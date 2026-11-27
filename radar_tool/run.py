@@ -105,7 +105,8 @@ def main():
     app = QApplication(sys.argv)
     install_global_error_handler(get_logger('global_error'))
     app.setStyle('Fusion')
-    # 体字整数像素 + 竖直 hinting（高 DPI 下不发虚），字阶唯一落点见 ui_theme。
+    # 体字整数像素 + 默认 hinting（竖直 hinting 在 YaHei UI 下会发虚，见 ui_theme.make_font），
+    # 字阶唯一落点见 ui_theme。
     app.setFont(make_font('fs13'))
 
     window = MainWindow()
