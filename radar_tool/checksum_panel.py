@@ -188,11 +188,12 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
         calc_row.setContentsMargins(0, 0, 0, 0)
         self.calc_button = QPushButton("计算校验")
         style_primary_button(self.calc_button)
-        set_button_icon(self.calc_button, "reload")
+        set_button_icon(self.calc_button, "calc")
         self.calc_button.clicked.connect(self._calculate)
         calc_row.addWidget(self.calc_button)
 
         self.clear_button = QPushButton("清空数据")
+        set_button_icon(self.clear_button, "clear")
         self.clear_button.clicked.connect(self._clear_data)
         calc_row.addWidget(self.clear_button)
         calc_row.addStretch(1)
@@ -205,10 +206,12 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
         preset_row.addWidget(self.save_button)
 
         self.load_button = QPushButton("载入方案")
+        set_button_icon(self.load_button, "open")
         self.load_button.clicked.connect(self._load_selected_preset)
         preset_row.addWidget(self.load_button)
 
         self.delete_button = QPushButton("删除方案")
+        set_button_icon(self.delete_button, "delete")
         self.delete_button.clicked.connect(self._delete_selected_preset)
         preset_row.addWidget(self.delete_button)
         action_layout.addLayout(preset_row)

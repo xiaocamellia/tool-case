@@ -275,6 +275,7 @@ class _UnitConverter(_BaseCalc):
 
         # 主转换按钮（每页唯一 primary 实心按钮）
         self.btn_calc = QPushButton('执行转换')
+        set_button_icon(self.btn_calc, 'calc')
         self.btn_calc.clicked.connect(self._on_calc)
         style_calc_button(self.btn_calc)
         layout.addWidget(self.btn_calc)
@@ -283,11 +284,13 @@ class _UnitConverter(_BaseCalc):
         quick_btn_layout = QHBoxLayout()
         quick_btn_layout.setSpacing(SPACING_PX['sp4'])
         self.btn_clear = QPushButton('清空')
+        set_button_icon(self.btn_clear, 'clear')
         set_variant(self.btn_clear, 'secondary')
         self.btn_clear.clicked.connect(self._clear_input)
         quick_btn_layout.addWidget(self.btn_clear)
 
         self.btn_swap = QPushButton('互换单位')
+        set_button_icon(self.btn_swap, 'refresh')
         set_variant(self.btn_swap, 'secondary')
         self.btn_swap.clicked.connect(self._swap_units)
         quick_btn_layout.addWidget(self.btn_swap)
@@ -407,6 +410,7 @@ class _AntennaGainCalc(_BaseCalc):
         layout.addWidget(self.combo_shape, 3, 1, 1, 2)
 
         self.btn_calc = QPushButton('计算增益')
+        set_button_icon(self.btn_calc, 'calc')
         self.btn_calc.clicked.connect(self._on_calc)
         style_calc_button(self.btn_calc)
         layout.addWidget(self.btn_calc, 4, 0, 1, 3)
@@ -492,6 +496,7 @@ class _RadarRangeCalc(_BaseCalc):
             self.spins[key] = s
 
         self.btn_calc = QPushButton('计算距离')
+        set_button_icon(self.btn_calc, 'calc')
         self.btn_calc.clicked.connect(self._on_calc)
         style_calc_button(self.btn_calc)
         layout.addWidget(self.btn_calc, 9, 0, 1, 2)
@@ -597,6 +602,7 @@ class _LinkBudgetCalc(_BaseCalc):
             self.spins[key] = s
 
         self.btn_calc = QPushButton('计算链路')
+        set_button_icon(self.btn_calc, 'calc')
         self.btn_calc.clicked.connect(self._on_calc)
         style_calc_button(self.btn_calc)
         layout.addWidget(self.btn_calc, 11, 0, 1, 2)
@@ -708,6 +714,7 @@ class _DFAccuracyCalc(_BaseCalc):
         layout.addWidget(self.combo_algo, 5, 1)
 
         self.btn_calc = QPushButton('计算精度')
+        set_button_icon(self.btn_calc, 'calc')
         self.btn_calc.clicked.connect(self._on_calc)
         style_calc_button(self.btn_calc)
         layout.addWidget(self.btn_calc, 6, 0, 1, 2)
@@ -873,6 +880,7 @@ class _ArrayParamCalc(_BaseCalc):
         layout.addWidget(self.spin_Ge, 4, 1)
 
         self.btn_calc = QPushButton('计算阵列')
+        set_button_icon(self.btn_calc, 'calc')
         self.btn_calc.clicked.connect(self._on_calc)
         style_calc_button(self.btn_calc)
         layout.addWidget(self.btn_calc, 10, 0, 1, 3)
@@ -1011,6 +1019,7 @@ class _SNRCalc(_BaseCalc):
             self.spins[key] = s
 
         self.btn_calc = QPushButton('计算信噪比')
+        set_button_icon(self.btn_calc, 'calc')
         self.btn_calc.clicked.connect(self._on_calc)
         style_calc_button(self.btn_calc)
         layout.addWidget(self.btn_calc, 4, 0, 1, 2)

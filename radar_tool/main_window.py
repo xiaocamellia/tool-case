@@ -18,7 +18,8 @@ from .background_tasks import TaskRegistry
 from .compare_analysis import CompareAnalysisMixin
 from .ui_layout import ResponsiveSplitMixin, limit_input_widths, split_panes
 from .ui_theme import (MAIN_STYLESHEET, SIZES_PX, SPACING_PX,
-                      apply_font_roles, apply_global_theme, repolish, set_variant)
+                      apply_font_roles, apply_global_theme, repolish,
+                      set_button_icon, set_variant)
 from .logger import get_logger
 
 logger = get_logger('main_window')
@@ -106,12 +107,19 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
         bar_layout.setContentsMargins(SPACING_PX['sp6'], SPACING_PX['sp4'],
                                      SPACING_PX['sp6'], SPACING_PX['sp4'])
         bar_layout.setSpacing(SPACING_PX['sp5'])
-        self._btn_back_home = QPushButton('← 首页')
+        self._btn_back_home = QPushButton('首页')
         self._btn_back_home.setObjectName('backHomeBtn')
         self._btn_back_home.setCursor(Qt.PointingHandCursor)
         self._btn_back_home.setToolTip('返回工具首页')
+        set_button_icon(self._btn_back_home, 'back')
         self._btn_back_home.clicked.connect(self.go_home)
         bar_layout.addWidget(self._btn_back_home)
+        from .home_panel import TOOL_SPECS, ToolIcon
+        # 页身份色：与首页工具卡片同 glyph/同色相（首页→子页身份连续）
+        self._tool_kinds = {spec[0]: spec[3] for spec in TOOL_SPECS.values()}
+        self._workspace_chip = ToolIcon('', self._workspace_bar, size=28)
+        self._workspace_chip.setVisible(False)
+        bar_layout.addWidget(self._workspace_chip)
         self._workspace_title = QLabel('')
         self._workspace_title.setObjectName('workspaceTitle')
         bar_layout.addWidget(self._workspace_title)
@@ -311,11 +319,13 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
         btn_retry = QPushButton('重试')
+        set_button_icon(btn_retry, 'reload')
         set_variant(btn_retry, 'primary')
         btn_retry.clicked.connect(lambda: self._retry_tab(index))
         btn_row.addWidget(btn_retry)
 
         btn_log = QPushButton('查看日志')
+        set_button_icon(btn_log, 'file')
         set_variant(btn_log, 'secondary')
         btn_log.clicked.connect(lambda: QDesktopServices.openUrl(
             QUrl.fromLocalFile(LOG_DIR)
@@ -340,11 +350,19 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
         self._tab_panels[index] = None
         self._on_tab_changed(index)
 
+    def _set_workspace_identity(self, tab_name):
+        """工作区栏：页面名 + 与首页卡片同色相的 glyph chip（页身份色）。"""
+        if hasattr(self, '_workspace_title'):
+            self._workspace_title.setText(tab_name)
+        if hasattr(self, '_workspace_chip'):
+            kind = self._tool_kinds.get(tab_name, '')
+            self._workspace_chip.set_kind(kind)
+            self._workspace_chip.setVisible(bool(kind))
+
     def _on_tab_changed(self, index):
         if index < 0 or index >= len(self._tab_names):
             return
-        if hasattr(self, '_workspace_title'):
-            self._workspace_title.setText(self._tab_names[index])
+        self._set_workspace_identity(self._tab_names[index])
         if self._tab_loaded[index]:
             return
         if self._tab_failed[index]:
@@ -396,8 +414,7 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
             return
         from .home_panel import record_recent
         record_recent(tab_name)   # 「最近使用」唯一记录入口
-        if hasattr(self, '_workspace_title'):
-            self._workspace_title.setText(tab_name)
+        self._set_workspace_identity(tab_name)
         self._stack.setCurrentIndex(1)
         if self.feature_tabs.currentIndex() == index:
             # 与当前页签相同：面板必然已加载（第 0 页启动即建），无需切换

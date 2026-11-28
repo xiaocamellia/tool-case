@@ -23,7 +23,6 @@ from PyQt5.QtWidgets import (
 )
 from matplotlib.backends.backend_qt5agg import (
     FigureCanvasQTAgg as FigureCanvas,
-    NavigationToolbar2QT as NavigationToolbar,
 )
 from matplotlib.figure import Figure
 
@@ -35,8 +34,8 @@ from .errors import ValidationError, safe_exception_message
 from .logger import get_logger
 from .plotting import export_figure
 from .ui_layout import (
-    ResponsiveSplitMixin, compact_nav_toolbar, flow_row, hug_list_height,
-    limit_input_widths, sync_form_label_width,
+    ResponsiveSplitMixin, flow_row, hug_list_height,
+    limit_input_widths, make_chart_toolbar, sync_form_label_width,
 )
 from .ui_theme import (
     SIZES_PX, CHART_COLORS, make_font, set_button_icon, set_text_tone, set_prop,
@@ -321,6 +320,7 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
         self.spin_fs.setToolTip('采样率：手动输入，或用右侧按钮由时间列推导')
         fs_row.addWidget(self.spin_fs, 1)
         self.btn_derive_fs = QPushButton('由时间列推导')
+        set_button_icon(self.btn_derive_fs, 'clock')
         self.btn_derive_fs.clicked.connect(self.derive_fs_from_time)
         fs_row.addWidget(self.btn_derive_fs)
         form.addRow('采样率 fs', fs_row)
@@ -495,8 +495,7 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
         ):
             fig = Figure(figsize=(6.4, 4.0), dpi=120, facecolor='white')
             canvas = FigureCanvas(fig)
-            toolbar = NavigationToolbar(canvas, self)
-            compact_nav_toolbar(toolbar)
+            toolbar = make_chart_toolbar(canvas, self)
             page = QWidget()
             page_lay = QVBoxLayout(page)
             page_lay.setContentsMargins(0, 0, 0, 0)

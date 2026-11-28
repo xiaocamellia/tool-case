@@ -12,17 +12,20 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from .logger import get_logger
+from .ui_theme import DARK_TOKENS as _T
 
 logger = get_logger("coord_3d")
 
-# 场景配色：深色底 + 高对比轴色
-SCENE_BG = "#1d2530"
-PANE_BG = "#28323f"
-AXIS_COLORS = {"x": "#e5484d", "y": "#46a758", "z": "#4d8fe0"}
-LABEL_COLOR = "#eef2f7"
-LINK_COLOR = "#5c6b7d"
-HIGHLIGHT_COLOR = "#f5a524"
-VECTOR_COLOR = "#f5a524"
+# 场景配色：深色底 + 高对比轴色（对齐 DARK_TOKENS 家族，2026-11-28 视觉统一）
+SCENE_BG = _T['sApp']
+PANE_BG = _T['sPanel']
+AXIS_COLORS = {"x": _T['icon6'], "y": _T['icon3'], "z": _T['icon1']}
+LABEL_COLOR = _T['n900']
+LINK_COLOR = _T['n400']
+HIGHLIGHT_COLOR = _T['warning']
+VECTOR_COLOR = _T['warning']
+TICK_COLOR = _T['n500']
+SHAPE_COLOR = _T['n200']
 
 
 def pyvista_available() -> bool:
@@ -184,14 +187,14 @@ class Coord3DView:
             label_pos = origin + np.array([0.0, 0.0, axis_length * 0.32])
             axes.text(
                 *label_pos, self._label_of(frame_id, allow_cjk=True),
-                color="#ffffff" if highlighted else LABEL_COLOR,
+                color=LABEL_COLOR if highlighted else _T['n700'],
                 fontsize=10.5 if highlighted else 9,
                 fontweight="bold" if highlighted else "normal",
                 ha="center", va="bottom",
                 fontproperties=font,
                 bbox=dict(
                     boxstyle="round,pad=0.28",
-                    facecolor=HIGHLIGHT_COLOR if highlighted else "#33414f",
+                    facecolor=HIGHLIGHT_COLOR if highlighted else SHAPE_COLOR,
                     edgecolor="none", alpha=0.88,
                 ),
             )
@@ -204,7 +207,7 @@ class Coord3DView:
         axes.set_xlabel("X", color=AXIS_COLORS["x"], labelpad=6)
         axes.set_ylabel("Y", color=AXIS_COLORS["y"], labelpad=6)
         axes.set_zlabel("Z", color=AXIS_COLORS["z"], labelpad=6)
-        axes.tick_params(colors="#9fb0c0", labelsize=7)
+        axes.tick_params(colors=TICK_COLOR, labelsize=7)
         try:
             axes.set_box_aspect((1, 1, 1))
         except Exception:
@@ -284,8 +287,8 @@ class Coord3DView:
                 [label_pos],
                 [self._label_of(frame_id, allow_cjk=font is not None)],
                 font_size=20 if highlighted else 15,
-                text_color="#ffffff",
-                shape_color=HIGHLIGHT_COLOR if highlighted else "#33414f",
+                text_color=LABEL_COLOR,
+                shape_color=HIGHLIGHT_COLOR if highlighted else SHAPE_COLOR,
                 shape_opacity=0.8,
                 always_visible=True,
                 show_points=False,

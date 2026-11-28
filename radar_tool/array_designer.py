@@ -20,7 +20,6 @@ from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QFont, QColor
 
 from matplotlib.backends.backend_qt5agg import (
-    NavigationToolbar2QT as NavigationToolbar,
     FigureCanvasQTAgg as FigureCanvas,
 )
 from matplotlib.figure import Figure
@@ -31,8 +30,8 @@ from .ui_theme import (
     style_primary_button, style_warning_button,
 )
 from .ui_layout import (
-    FlowLayout, ResponsiveSplitMixin, compact_nav_toolbar,
-    ensure_table_rows, fill_tooltip,
+    FlowLayout, ResponsiveSplitMixin,
+    ensure_table_rows, fill_tooltip, make_chart_toolbar,
 )
 from .ui_result_card import PageHeader
 from .fmt import MISSING, num, num_fixed
@@ -212,6 +211,7 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
         ctrl_layout.addWidget(self.combo_weight)
 
         self.btn_edit_custom = QPushButton('编辑自定义')
+        set_button_icon(self.btn_edit_custom, 'edit')
         set_variant(self.btn_edit_custom, 'secondary')
         self.btn_edit_custom.clicked.connect(self._edit_custom_coords)
         self.btn_edit_custom.hide()
@@ -260,6 +260,7 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
         self._lbl_mode.setObjectName('textMuted')
         mode_row.addWidget(self._lbl_mode)
         self._btn_restore_template = QPushButton('恢复模板')
+        set_button_icon(self._btn_restore_template, 'reload')
         set_variant(self._btn_restore_template, 'secondary')
         self._btn_restore_template.setProperty('compact', 'true')
         self._btn_restore_template.clicked.connect(self._restore_template)
@@ -279,8 +280,7 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
         # 方向图
         self.pattern_figure = Figure(figsize=(5, 3.5), dpi=120, facecolor='white')
         self.pattern_canvas = FigureCanvas(self.pattern_figure)
-        self.pattern_toolbar = NavigationToolbar(self.pattern_canvas, self)
-        compact_nav_toolbar(self.pattern_toolbar)
+        self.pattern_toolbar = make_chart_toolbar(self.pattern_canvas, self)
         right_layout.addWidget(self.pattern_toolbar)
         right_layout.addWidget(self.pattern_canvas, 1)
 
@@ -1009,16 +1009,19 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
         # 按钮行
         btn_layout = QHBoxLayout()
         btn_add = QPushButton('添加行')
+        set_button_icon(btn_add, 'add')
         btn_add.clicked.connect(self._custom_add_row)
         btn_layout.addWidget(btn_add)
 
         btn_remove = QPushButton('删除选中')
+        set_button_icon(btn_remove, 'delete')
         btn_remove.clicked.connect(self._custom_remove_row)
         btn_layout.addWidget(btn_remove)
 
         btn_layout.addStretch()
 
         btn_import = QPushButton('导入 CSV')
+        set_button_icon(btn_import, 'open')
         btn_import.clicked.connect(self._custom_import_csv)
         btn_layout.addWidget(btn_import)
         dlg_layout.addLayout(btn_layout)

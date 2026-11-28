@@ -200,8 +200,8 @@ UI_RC_PARAMS = {
     'axes.labelcolor': '#47525F',
     'axes.linewidth': 1.0,
     'text.color': '#2C353F',
-    'xtick.color': '#64717F',
-    'ytick.color': '#64717F',
+    'xtick.color': '#5D6A78',
+    'ytick.color': '#5D6A78',
     'axes.spines.top': False,
     'axes.spines.right': False,
     # 网格与图例

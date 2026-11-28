@@ -38,7 +38,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .ui_theme import TOKENS, SPACING_PX, SIZES_PX, make_font
+from .ui_theme import TOKENS, SPACING_PX, SIZES_PX, make_font, set_button_icon
 from .ui_layout import (
     ResponsiveSplitMixin, bounded_scroll, compact_combo,
     fit_columns_to_content, fit_table_rows, fill_tooltip, flow_row,
@@ -724,6 +724,7 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
             set_text_tone(msg, 'warning')
             layout.addWidget(msg, 1)
             btn_clear = QPushButton('清空并开始')
+            set_button_icon(btn_clear, 'clear')
             set_variant(btn_clear, 'warning')
             btn_clear.clicked.connect(self._clear_and_start)
             layout.addWidget(btn_clear)

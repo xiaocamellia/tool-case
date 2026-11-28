@@ -245,15 +245,18 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         # 页面标题由工作区栏唯一承担（I7），面板内不再重复大标题。
 
         self.btn_new_project = QPushButton('新建项目')
+        set_button_icon(self.btn_new_project, 'add')
         self.btn_new_project.clicked.connect(self._new_project)
         set_variant(self.btn_new_project, 'secondary')
         top_layout.addWidget(self.btn_new_project)
 
         self.btn_new_task = QPushButton('新建任务')
+        set_button_icon(self.btn_new_task, 'add')
         self.btn_new_task.clicked.connect(self._new_task)
         top_layout.addWidget(self.btn_new_task)
 
         self.btn_new_record = QPushButton('新建记录')
+        set_button_icon(self.btn_new_record, 'add')
         self.btn_new_record.clicked.connect(self._new_record)
         set_variant(self.btn_new_record, 'secondary')
         top_layout.addWidget(self.btn_new_record)
@@ -263,16 +266,19 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         set_text_tone(self.lbl_save_status, 'hint')
         action_layout.addWidget(self.lbl_save_status, 1)
         self.btn_save = QPushButton('保存')
+        set_button_icon(self.btn_save, 'save')
         self.btn_save.clicked.connect(self._save_current_record)
         style_primary_button(self.btn_save)
         action_layout.addWidget(self.btn_save)
 
         # 试验起止（D6 trial_time）
         self.btn_trial_start = QPushButton('开始试验')
+        set_button_icon(self.btn_trial_start, 'play')
         set_variant(self.btn_trial_start, 'secondary')
         self.btn_trial_start.clicked.connect(lambda: self._stamp_trial_time('start'))
         action_layout.addWidget(self.btn_trial_start)
         self.btn_trial_end = QPushButton('结束试验')
+        set_button_icon(self.btn_trial_end, 'check')
         set_variant(self.btn_trial_end, 'secondary')
         self.btn_trial_end.clicked.connect(lambda: self._stamp_trial_time('end'))
         action_layout.addWidget(self.btn_trial_end)
@@ -282,6 +288,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
 
         # 导出菜单
         self.btn_export_word = QPushButton('导出 ▼')
+        set_button_icon(self.btn_export_word, 'export')
         self.btn_export_word.clicked.connect(self._show_export_menu)
         set_variant(self.btn_export_word, 'secondary')
         self.export_menu = QMenu(self)
@@ -332,6 +339,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         left_layout.addWidget(self.tree_projects, 1)
 
         self.btn_delete_item = QPushButton('删除选中')
+        set_button_icon(self.btn_delete_item, 'delete')
         self.btn_delete_item.clicked.connect(self._delete_selected)
         style_warning_button(self.btn_delete_item)
         left_layout.addWidget(self.btn_delete_item)
@@ -373,6 +381,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
 
         card_layout.addSpacing(6)
         btn_new_from_empty = QPushButton('新建项目')
+        set_button_icon(btn_new_from_empty, 'add')
         set_variant(btn_new_from_empty, 'primary')
         btn_new_from_empty.setFixedWidth(140)
         btn_new_from_empty.setCursor(Qt.PointingHandCursor)
@@ -489,6 +498,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         self.step_widgets = []
         self._add_step()
         btn_add_step = QPushButton('添加步骤')
+        set_button_icon(btn_add_step, 'add')
         btn_add_step.clicked.connect(self._add_step)
         self.steps_layout.addWidget(btn_add_step)
         self.edit_layout.addWidget(self.steps_group)
@@ -545,14 +555,16 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
 
         # ---- 步骤内截图管理 ----
         img_row = QHBoxLayout()
-        btn_add_img = QPushButton('\U0001f5bc\ufe0f 添加截图')
+        btn_add_img = QPushButton('添加截图')
+        set_button_icon(btn_add_img, 'add')
         from .ui_theme import style_primary_button, style_warning_button
         # clicked(bool) 信号会向单参 lambda 传入 checked 布尔值，
         # 必须用零参 lambda 闭包捕获 frame，否则 frame 被覆盖导致静默失效
         btn_add_img.clicked.connect(lambda: self._add_step_screenshot(frame))
         style_primary_button(btn_add_img)
         img_row.addWidget(btn_add_img)
-        btn_remove_img = QPushButton('\u2716 移除选中')
+        btn_remove_img = QPushButton('移除选中')
+        set_button_icon(btn_remove_img, 'delete')
         btn_remove_img.clicked.connect(lambda: self._remove_step_screenshot(frame))
         style_warning_button(btn_remove_img)
         img_row.addWidget(btn_remove_img)
@@ -865,6 +877,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
             dlg.accept()
 
         btn_blank = QPushButton('空白记录')
+        set_button_icon(btn_blank, 'file')
         btn_blank.clicked.connect(_choose_blank)
         buttons.addWidget(btn_blank)
         buttons.addStretch()
@@ -1671,6 +1684,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
             set_text_tone(msg, 'danger')
             layout.addWidget(msg, 1)
             btn_dir = QPushButton('打开数据目录')
+            set_button_icon(btn_dir, 'open')
             btn_dir.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(LOG_DIR)))
             layout.addWidget(btn_dir)
             btn_close = QPushButton('✕')

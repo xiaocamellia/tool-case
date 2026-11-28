@@ -14,7 +14,6 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, QObject, QThread, pyqtSignal
 from PyQt5.QtGui import QFont, QColor
 from matplotlib.backends.backend_qt5agg import (
-    NavigationToolbar2QT as NavigationToolbar,
     FigureCanvasQTAgg as FigureCanvas,
 )
 from matplotlib.figure import Figure
@@ -23,8 +22,9 @@ from .ui_theme import make_font, set_text_tone, set_prop, set_variant  # V2 语�
 from .ui_theme import set_button_icon, style_primary_button, style_warning_button
 from .ui_theme import SPACING_PX, SIZES_PX
 from .ui_layout import (
-    ResponsiveSplitMixin, compact_nav_toolbar, fit_columns_to_content,
-    fill_tooltip, form_label, limit_input_widths, set_table_height,
+    ResponsiveSplitMixin, fit_columns_to_content,
+    fill_tooltip, form_label, limit_input_widths, make_chart_toolbar,
+    set_table_height,
     split_panes, sync_form_label_width,
 )
 from .error_ui import handle_ui_exception
@@ -109,12 +109,14 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         ctrl_layout.addWidget(self.btn_run)
         
         self.btn_mc = QPushButton('蒙特卡洛评估')
+        set_button_icon(self.btn_mc, 'run')
         self.btn_mc.setProperty('variant', 'secondary')
         self.btn_mc.clicked.connect(self.run_monte_carlo)
         style_primary_button(self.btn_mc)
         ctrl_layout.addWidget(self.btn_mc)
         
         self.btn_clear = QPushButton('清除结果')
+        set_button_icon(self.btn_clear, 'clear')
         self.btn_clear.clicked.connect(self.clear_results)
         style_warning_button(self.btn_clear)
         ctrl_layout.addWidget(self.btn_clear)
@@ -269,6 +271,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         
         # ---- 第4行: 自定义坐标按钮 ----
         self.btn_edit_coords = QPushButton('编辑坐标')
+        set_button_icon(self.btn_edit_coords, 'edit')
         self.btn_edit_coords.clicked.connect(self.edit_custom_coords)
         layout.addWidget(self.btn_edit_coords, 4, 0, 1, 2)
         self.btn_edit_coords.hide()
@@ -328,9 +331,11 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
 
         target_btn_layout = QHBoxLayout()
         self.btn_add_target = QPushButton('新增目标')
+        set_button_icon(self.btn_add_target, 'add')
         self.btn_add_target.clicked.connect(self._add_target_row)
         target_btn_layout.addWidget(self.btn_add_target)
         self.btn_remove_target = QPushButton('删除目标')
+        set_button_icon(self.btn_remove_target, 'delete')
         self.btn_remove_target.clicked.connect(self._remove_target_row)
         target_btn_layout.addWidget(self.btn_remove_target)
         target_btn_layout.addStretch()
@@ -541,8 +546,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         
         self.array_figure = Figure(figsize=(6, 4), dpi=120, facecolor='white')
         self.array_canvas = FigureCanvas(self.array_figure)
-        self.array_toolbar = NavigationToolbar(self.array_canvas, self)
-        compact_nav_toolbar(self.array_toolbar)
+        self.array_toolbar = make_chart_toolbar(self.array_canvas, self)
         array_layout.addWidget(self.array_toolbar)
         array_layout.addWidget(self.array_canvas, 1)
         
@@ -554,8 +558,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         
         self.spectrum_figure = Figure(figsize=(6, 4), dpi=120, facecolor='white')
         self.spectrum_canvas = FigureCanvas(self.spectrum_figure)
-        self.spectrum_toolbar = NavigationToolbar(self.spectrum_canvas, self)
-        compact_nav_toolbar(self.spectrum_toolbar)
+        self.spectrum_toolbar = make_chart_toolbar(self.spectrum_canvas, self)
         spectrum_layout.addWidget(self.spectrum_toolbar)
         spectrum_layout.addWidget(self.spectrum_canvas, 1)
         
@@ -575,7 +578,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         
         self.mc_figure = Figure(figsize=(6, 4), dpi=120, facecolor='white')
         self.mc_canvas = FigureCanvas(self.mc_figure)
-        self.mc_toolbar = compact_nav_toolbar(NavigationToolbar(self.mc_canvas, self))
+        self.mc_toolbar = make_chart_toolbar(self.mc_canvas, self)
         mc_layout.addWidget(self.mc_toolbar)
         mc_layout.addWidget(self.mc_canvas, 1)
         
@@ -791,16 +794,19 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         # 按钮
         btn_layout = QHBoxLayout()
         btn_add = QPushButton('添加行')
+        set_button_icon(btn_add, 'add')
         btn_add.clicked.connect(lambda: self._coords_table_add_row())
         btn_layout.addWidget(btn_add)
         
         btn_remove = QPushButton('删除选中')
+        set_button_icon(btn_remove, 'delete')
         btn_remove.clicked.connect(lambda: self._coords_table_remove_row())
         btn_layout.addWidget(btn_remove)
         
         btn_layout.addStretch()
         
         btn_import = QPushButton('从CSV导入')
+        set_button_icon(btn_import, 'open')
         btn_import.clicked.connect(self._coords_import_csv)
         btn_layout.addWidget(btn_import)
         

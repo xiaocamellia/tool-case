@@ -21,8 +21,6 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import QObject, QPoint, QSize, Qt, QThread, pyqtSignal
 from PyQt5.QtGui import QFont, QColor
 
-from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
-
 from .data_loader import DataLoader
 from .dat2txt_panel import Dat2TxtPanel
 from .models import DatasetRecord, PlotDataItem, PlotViewRecord
@@ -38,8 +36,8 @@ from .ui_theme import (
     style_primary_button, style_warning_button,
 )
 from .ui_layout import (
-    FlowLayout, ResponsiveSplitMixin, bounded_scroll, compact_nav_toolbar,
-    flow_row, hug_list_height, label_nav_toolbar, set_elided_text,
+    FlowLayout, ResponsiveSplitMixin, bounded_scroll,
+    flow_row, hug_list_height, make_chart_toolbar, set_elided_text,
 )
 from .error_ui import handle_ui_exception
 from .errors import ExportError, safe_exception_message
@@ -788,7 +786,7 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         tab.view_id = view_id  # VZ-01: 供 _on_plot_tab_moved 重建顺序
         tab_layout = QVBoxLayout(tab)
         canvas = MatplotlibCanvas(self)
-        toolbar = label_nav_toolbar(compact_nav_toolbar(NavigationToolbar(canvas, self)))
+        toolbar = make_chart_toolbar(canvas, self)
         txt_stats = _StatsBox()
         txt_stats.setMaximumHeight(150)
         txt_stats.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)

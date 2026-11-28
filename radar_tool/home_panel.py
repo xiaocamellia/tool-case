@@ -26,7 +26,7 @@ from PyQt5.QtWidgets import (
 from .settings_store import settings
 from .ui_theme import (
     SIZES_PX, SPACING_PX, TOKENS, apply_font_roles, qcolor, repolish, set_prop,
-    screen_device_pixel_ratio,
+    screen_device_pixel_ratio, set_button_icon,
 )
 
 # ==========================================================================
@@ -213,22 +213,32 @@ _GLYPH_HUE = {
 
 
 class ToolIcon(QLabel):
-    """28×28 同色相 8% chip 底 + 线性 glyph（颜色全取 TOKENS 色相环）。"""
+    """同色相 8% chip 底 + 线性 glyph（颜色全取 TOKENS 色相环）。
 
-    def __init__(self, kind, parent=None):
+    ``size`` 可调（首页卡片/工作区栏默认 28）；chip 圆角与字形边距按比例缩放。
+    """
+
+    def __init__(self, kind, parent=None, size=28):
         super().__init__(parent)
         self._kind = kind
-        self.setFixedSize(28, 28)
+        self.setFixedSize(size, size)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
+
+    def set_kind(self, kind):
+        """切换 glyph（工作区栏随页签换身份色用）。"""
+        self._kind = kind
+        self.update()
 
     def paintEvent(self, event):
         hue = _GLYPH_HUE.get(self._kind, 1)
+        size = self.width()
+        margin = max(2, int(round(size * 6 / 28)))
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setPen(Qt.NoPen)
         painter.setBrush(qcolor(TOKENS[f'iconChip{hue}']))
         painter.drawRoundedRect(self.rect(), 8, 8)
-        glyph = QRect(6, 6, 16, 16)
+        glyph = QRect(margin, margin, size - 2 * margin, size - 2 * margin)
         _draw_glyph(self._kind, painter, glyph, TOKENS[f'icon{hue}'])
         painter.end()
 
@@ -628,6 +638,7 @@ class HomePanel(QWidget):
         self._empty_title.setAlignment(Qt.AlignCenter)
         empty_layout.addWidget(self._empty_title)
         btn_clear = QPushButton('清除搜索')
+        set_button_icon(btn_clear, 'clear')
         btn_clear.setFixedWidth(120)
         btn_clear.clicked.connect(self._clear_search)
         empty_layout.addWidget(btn_clear, 0, Qt.AlignHCenter)

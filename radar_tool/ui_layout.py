@@ -49,7 +49,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .ui_theme import SIZES_PX, SPACING_PX
+from .ui_theme import SIZES_PX, SPACING_PX, TOKENS, make_line_icon
 
 # ---------------------------------------------------------------------------
 # 尺寸常量（语义命名，值全部落到 ui_theme 令牌）
@@ -736,7 +736,7 @@ def compact_nav_toolbar(toolbar, icon_px=24):
     """把 matplotlib NavigationToolbar 压到与 32px 按钮同一尺度。
 
     matplotlib 默认导航图标 40px+，与本项目 32px 按钮不在同一尺度。
-    这里只改**尺寸**，不改图标内容、不改功能（图标属冻结项）。
+    这里只改**尺寸**；图标内容由 :func:`make_chart_toolbar` 统一替换。
     24px 而非 16px：保证可点区域不小于 24px。
     """
     toolbar.setIconSize(QSize(icon_px, icon_px))
@@ -744,4 +744,31 @@ def compact_nav_toolbar(toolbar, icon_px=24):
         button.setIconSize(QSize(icon_px, icon_px))
         button.setFixedSize(icon_px + 4, icon_px + 4)
     toolbar.setFixedHeight(icon_px + 8)
+    return toolbar
+
+
+#: NavigationToolbar 动作文 → 本项目线性图标名（统一图标语言）。
+NAV_TOOLBAR_ICONS = {
+    'Home': 'home', 'Back': 'back', 'Forward': 'forward',
+    'Pan': 'pan', 'Zoom': 'zoom', 'Customize': 'config',
+    'Subplots': 'config', 'Save': 'save',
+}
+
+
+def make_chart_toolbar(canvas, parent, icon_px=24):
+    """统一的图表导航工具栏：尺寸收敛 + 中文 tooltip + 单色线性图标。
+
+    matplotlib 自带黑色 PNG 图标与本项目线性图标语言冲突（视觉层统一
+    2026-11-28 用户拍板），按动作名换成 :mod:`radar_tool.ui_theme` 的
+    线性图标；功能与动作集不改。
+    """
+    from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT
+    toolbar = NavigationToolbar2QT(canvas, parent)
+    toolbar.setObjectName('chartToolbar')
+    compact_nav_toolbar(toolbar, icon_px)
+    label_nav_toolbar(toolbar)
+    for action in toolbar.actions():
+        name = NAV_TOOLBAR_ICONS.get(action.text())
+        if name:
+            action.setIcon(make_line_icon(name, TOKENS['n600'], icon_px))
     return toolbar

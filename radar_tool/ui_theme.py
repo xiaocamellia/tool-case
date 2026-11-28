@@ -1457,19 +1457,118 @@ def _icon_copy(p):
     p.drawPath(path2)
 
 
+def _icon_add(p):
+    p.drawLine(QPointF(8, 3.2), QPointF(8, 12.8))
+    p.drawLine(QPointF(3.2, 8), QPointF(12.8, 8))
+
+
+def _icon_home(p):
+    path = QPainterPath()
+    path.moveTo(2.8, 8.4)
+    path.lineTo(8, 3.4)
+    path.lineTo(13.2, 8.4)
+    p.drawPath(path)
+    path2 = QPainterPath()
+    path2.addRoundedRect(QRectF(4.6, 8.4, 6.8, 4.4), 0.8, 0.8)
+    p.drawPath(path2)
+
+
+def _icon_back(p):
+    p.drawLine(QPointF(12.4, 8), QPointF(3.6, 8))
+    p.drawLine(QPointF(7.2, 4.4), QPointF(3.6, 8))
+    p.drawLine(QPointF(7.2, 11.6), QPointF(3.6, 8))
+
+
+def _icon_forward(p):
+    p.drawLine(QPointF(3.6, 8), QPointF(12.4, 8))
+    p.drawLine(QPointF(8.8, 4.4), QPointF(12.4, 8))
+    p.drawLine(QPointF(8.8, 11.6), QPointF(12.4, 8))
+
+
+def _icon_pan(p):
+    p.drawLine(QPointF(8, 2.8), QPointF(8, 13.2))
+    p.drawLine(QPointF(2.8, 8), QPointF(13.2, 8))
+    for a, b in (((8, 2.8), (6.4, 4.6)), ((8, 2.8), (9.6, 4.6)),
+                 ((8, 13.2), (6.4, 11.4)), ((8, 13.2), (9.6, 11.4)),
+                 ((2.8, 8), (4.6, 6.4)), ((2.8, 8), (4.6, 9.6)),
+                 ((13.2, 8), (11.4, 6.4)), ((13.2, 8), (11.4, 9.6))):
+        p.drawLine(QPointF(*a), QPointF(*b))
+
+
+def _icon_zoom(p):
+    p.drawEllipse(QPointF(7, 7), 4.2, 4.2)
+    p.drawLine(QPointF(10.2, 10.2), QPointF(13.4, 13.4))
+
+
+def _icon_config(p):
+    for y, kx in ((4.6, 10.4), (8.0, 5.6), (11.4, 9.2)):
+        p.drawLine(QPointF(3, y), QPointF(13, y))
+        p.drawEllipse(QPointF(kx, y), 1.5, 1.5)
+
+
+def _icon_filter(p):
+    path = QPainterPath()
+    path.moveTo(3, 3.4)
+    path.lineTo(13, 3.4)
+    path.lineTo(9.2, 8.2)
+    path.lineTo(9.2, 12.8)
+    path.lineTo(6.8, 11.2)
+    path.lineTo(6.8, 8.2)
+    path.closeSubpath()
+    p.drawPath(path)
+
+
+def _icon_edit(p):
+    p.drawLine(QPointF(4.2, 11.8), QPointF(6.8, 10.6))
+    p.drawLine(QPointF(6.8, 10.6), QPointF(12.6, 4.8))
+    p.drawLine(QPointF(12.6, 4.8), QPointF(11.2, 3.4))
+    p.drawLine(QPointF(11.2, 3.4), QPointF(5.4, 9.2))
+    p.drawLine(QPointF(5.4, 9.2), QPointF(4.2, 11.8))
+
+
+def _icon_clock(p):
+    p.drawEllipse(QPointF(8, 8), 5.4, 5.4)
+    p.drawLine(QPointF(8, 4.8), QPointF(8, 8))
+    p.drawLine(QPointF(8, 8), QPointF(10.6, 9.4))
+
+
+def _icon_calc(p):
+    path = QPainterPath()
+    path.addRoundedRect(QRectF(3.6, 2.6, 8.8, 10.8), 1.2, 1.2)
+    p.drawPath(path)
+    p.drawLine(QPointF(5.6, 5), QPointF(10.4, 5))
+    for r in (7.6, 10.0):
+        for c in (5.8, 8.0, 10.2):
+            p.drawEllipse(QPointF(c, r), 0.7, 0.7)
+
+
 _ICON_DRAWERS = {
     'open': _icon_open,
     'file': _icon_file,
     'delete': _icon_delete,
+    'remove': _icon_delete,
     'clear': _icon_clear,
     'reload': _icon_reload,
     'refresh': _icon_reload,
     'apply': _icon_apply,
+    'check': _icon_apply,
     'save': _icon_save,
     'export': _icon_save,
     'play': _icon_play,
     'run': _icon_play,
     'copy': _icon_copy,
+    'add': _icon_add,
+    'home': _icon_home,
+    'back': _icon_back,
+    'forward': _icon_forward,
+    'pan': _icon_pan,
+    'zoom': _icon_zoom,
+    'config': _icon_config,
+    'settings': _icon_config,
+    'filter': _icon_filter,
+    'edit': _icon_edit,
+    'clock': _icon_clock,
+    'calc': _icon_calc,
 }
 
 
@@ -1495,21 +1594,17 @@ def _icon_color_for(button):
     return QColor(TOKENS['n600'])
 
 
-def _apply_button_icon(button):
-    """按 ``iconName`` 属性重绘单色图标；未知名称回落系统标准图标。"""
-    name = button.property('iconName')
-    if not name:
-        return
-    size = int(button.property('iconSizePx') or 16)
+def line_icon_pixmap(name, color, size=16):
+    """按名称绘制单色线性图标位图（16px 逻辑画布，按 DPR 放大光栅）。
+
+    按 DPR 放大光栅再标回 devicePixelRatio：16px 逻辑图标在 200% 下
+    以 32px 物理像素绘制，避免位图拉伸造成的“发虚”图标。
+    注意：必须**画完再** setDevicePixelRatio——先标记会让 QPainter 按
+    逻辑尺寸（px/dpr）裁剪画布，超出部分被切掉。未知名称返回 None。
+    """
     drawer = _ICON_DRAWERS.get(name)
     if drawer is None:
-        icon_id = ICON_MAP.get(name, QStyle.SP_FileIcon)
-        button.setIcon(button.style().standardIcon(icon_id))
-        return
-    # 按 DPR 放大光栅再标回 devicePixelRatio：16px 逻辑图标在 200% 下
-    # 以 32px 物理像素绘制，避免位图拉伸造成的“发虚”图标。
-    # 注意：必须**画完再** setDevicePixelRatio——先标记会让 QPainter 按
-    # 逻辑尺寸（px/dpr）裁剪画布，超出部分被切掉。
+        return None
     dpr = screen_device_pixel_ratio()
     px = max(1, int(round(size * dpr)))
     pix = QPixmap(px, px)
@@ -1517,7 +1612,7 @@ def _apply_button_icon(button):
     painter = QPainter(pix)
     painter.setRenderHint(QPainter.Antialiasing, True)
     painter.scale(px / 16.0, px / 16.0)
-    pen = QPen(_icon_color_for(button), 1.5)
+    pen = QPen(QColor(color), 1.5)
     pen.setCapStyle(Qt.RoundCap)
     pen.setJoinStyle(Qt.RoundJoin)
     painter.setPen(pen)
@@ -1525,6 +1620,26 @@ def _apply_button_icon(button):
     drawer(painter)
     painter.end()
     pix.setDevicePixelRatio(dpr)
+    return pix
+
+
+def make_line_icon(name, color=None, size=16):
+    """单色线性图标 → :class:`QIcon`（默认当前主题文字色；未知名称返回空图标）。"""
+    pix = line_icon_pixmap(name, QColor(color) if color else QColor(TOKENS['n600']), size)
+    return QIcon(pix) if pix is not None else QIcon()
+
+
+def _apply_button_icon(button):
+    """按 ``iconName`` 属性重绘单色图标；未知名称回落系统标准图标。"""
+    name = button.property('iconName')
+    if not name:
+        return
+    size = int(button.property('iconSizePx') or 16)
+    pix = line_icon_pixmap(name, _icon_color_for(button), size)
+    if pix is None:
+        icon_id = ICON_MAP.get(name, QStyle.SP_FileIcon)
+        button.setIcon(button.style().standardIcon(icon_id))
+        return
     button.setIcon(QIcon(pix))
     button.setIconSize(QSize(size, size))
 

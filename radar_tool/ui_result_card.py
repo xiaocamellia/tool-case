@@ -25,7 +25,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .ui_theme import SIZES_PX, SPACING_PX, apply_font_roles, repolish
+from .ui_theme import SIZES_PX, SPACING_PX, apply_font_roles, repolish, set_button_icon
 
 # ==========================================================================
 # 小工具
@@ -374,6 +374,7 @@ class ResultCard(QFrame):
         self.note_label = QLabel('')
         self.note_label.setObjectName('resultNote')
         self.copy_button = QPushButton('复制')
+        set_button_icon(self.copy_button, 'copy')
         self.copy_button.setProperty('variant', 'ghost')
         self.copy_button.setProperty('compact', 'true')
         self.copy_button.setToolTip('复制结果')
@@ -435,11 +436,13 @@ class ResultCard(QFrame):
         self.hint_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         hint_layout.addWidget(self.hint_label, 1)
         self.retry_button = QPushButton('重试')
+        set_button_icon(self.retry_button, 'reload')
         self.retry_button.setProperty('variant', 'ghost')
         self.retry_button.setProperty('compact', 'true')
         self.retry_button.setVisible(False)
         hint_layout.addWidget(self.retry_button, 0, Qt.AlignRight | Qt.AlignVCenter)
         self.detail_button = QPushButton('查看详情')
+        set_button_icon(self.detail_button, 'file')
         self.detail_button.setProperty('variant', 'ghost')
         self.detail_button.setProperty('compact', 'true')
         self.detail_button.setVisible(False)

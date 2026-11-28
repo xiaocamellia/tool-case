@@ -27,7 +27,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .ui_theme import set_text_tone, set_variant
+from .ui_theme import set_button_icon, set_text_tone, set_variant
 
 
 def _now_local() -> str:
@@ -120,6 +120,7 @@ class SectionsFormBuilder:
             head.addWidget(time_ref['value_label'])
             if mode == 'manual':
                 btn = QPushButton('记时刻')
+                set_button_icon(btn, 'clock')
                 btn.setFixedWidth(64)
                 btn.clicked.connect(
                     lambda checked=False, tr=time_ref: self._stamp_manual(tr)
@@ -239,8 +240,10 @@ class SectionsFormBuilder:
     def _build_images_row(self, parent: QVBoxLayout, images: list) -> dict:
         img_row = QHBoxLayout()
         btn_add = QPushButton('添加截图')
+        set_button_icon(btn_add, 'add')
         set_variant(btn_add, 'primary')
         btn_remove = QPushButton('移除选中')
+        set_button_icon(btn_remove, 'delete')
         set_variant(btn_remove, 'warning')
         img_list = QListWidget()
         img_list.setMaximumHeight(72)
@@ -373,6 +376,7 @@ class SectionsFormBuilder:
             row.addWidget(time_ref['value_label'])
             if ftime['mode'] == 'manual':
                 btn = QPushButton('记时刻')
+                set_button_icon(btn, 'clock')
                 btn.setFixedWidth(64)
                 btn.clicked.connect(
                     lambda checked=False, tr=time_ref: self._stamp_manual(tr)

@@ -40,7 +40,6 @@ from PyQt5.QtWidgets import (
 )
 from matplotlib.backends.backend_qt5agg import (
     FigureCanvasQTAgg as FigureCanvas,
-    NavigationToolbar2QT as NavigationToolbar,
 )
 from matplotlib.figure import Figure
 
@@ -65,12 +64,13 @@ from .export_safety import (
 from .logger import get_logger
 from .plotting import export_figure
 from .ui_theme import (
-    CHART_COLORS, TOKENS, set_prop, set_variant, style_primary_button,
-    style_warning_button, SPACING_PX, SIZES_PX,
+    CHART_COLORS, TOKENS, set_button_icon, set_prop, set_variant,
+    style_primary_button, style_warning_button, SPACING_PX, SIZES_PX,
 )
 from .ui_layout import (
-    ResponsiveSplitMixin, compact_nav_toolbar, fit_columns_to_content,
-    fill_tooltip, set_table_height, split_panes, sync_form_label_width,
+    ResponsiveSplitMixin, fit_columns_to_content,
+    fill_tooltip, make_chart_toolbar, set_table_height, split_panes,
+    sync_form_label_width,
 )
 from .ui_result_card import KpiCard
 from .fmt import count, delta, num, num_fixed
@@ -193,21 +193,25 @@ class CalibrationPanel(QWidget, ResponsiveSplitMixin):
         toolbar.addStretch()
 
         self.btn_run = QPushButton('开始校正')
+        set_button_icon(self.btn_run, 'play')
         self.btn_run.clicked.connect(self._start_calibration)
         style_primary_button(self.btn_run)
         toolbar.addWidget(self.btn_run)
 
         self.btn_copy = QPushButton('复制参数')
+        set_button_icon(self.btn_copy, 'copy')
         self.btn_copy.clicked.connect(self._copy_result_parameters)
         self.btn_copy.setEnabled(False)
         toolbar.addWidget(self.btn_copy)
 
         self.btn_apply_result = QPushButton('应用为初值')
+        set_button_icon(self.btn_apply_result, 'apply')
         self.btn_apply_result.clicked.connect(self._apply_result_as_initial)
         self.btn_apply_result.setEnabled(False)
         toolbar.addWidget(self.btn_apply_result)
 
         self.btn_export = QPushButton('导出结果')
+        set_button_icon(self.btn_export, 'export')
         self.btn_export.clicked.connect(self._export_result)
         self.btn_export.setEnabled(False)
         toolbar.addWidget(self.btn_export)
@@ -257,16 +261,24 @@ class CalibrationPanel(QWidget, ResponsiveSplitMixin):
         profile_layout.addWidget(self.profile_combo, 0, 1, 1, 3)
 
         self.btn_new_profile = QPushButton('新建')
+        set_button_icon(self.btn_new_profile, 'add')
+        set_prop(self.btn_new_profile, 'compact', 'true')
         self.btn_new_profile.clicked.connect(self._new_profile)
         profile_layout.addWidget(self.btn_new_profile, 1, 0)
         self.btn_save_profile = QPushButton('保存修改')
+        set_button_icon(self.btn_save_profile, 'save')
+        set_prop(self.btn_save_profile, 'compact', 'true')
         self.btn_save_profile.clicked.connect(self._save_profile)
         style_primary_button(self.btn_save_profile)
         profile_layout.addWidget(self.btn_save_profile, 1, 1)
         self.btn_save_as = QPushButton('另存为')
+        set_button_icon(self.btn_save_as, 'save')
+        set_prop(self.btn_save_as, 'compact', 'true')
         self.btn_save_as.clicked.connect(self._save_profile_as)
         profile_layout.addWidget(self.btn_save_as, 1, 2)
         self.btn_delete_profile = QPushButton('删除')
+        set_button_icon(self.btn_delete_profile, 'delete')
+        set_prop(self.btn_delete_profile, 'compact', 'true')
         self.btn_delete_profile.clicked.connect(self._delete_profile)
         style_warning_button(self.btn_delete_profile)
         profile_layout.addWidget(self.btn_delete_profile, 1, 3)
@@ -287,6 +299,7 @@ class CalibrationPanel(QWidget, ResponsiveSplitMixin):
         self.edit_data_path.setPlaceholderText('Excel / CSV 文件路径')
         data_layout.addWidget(self.edit_data_path, 0, 0)
         self.btn_browse = QPushButton('浏览')
+        set_button_icon(self.btn_browse, 'open')
         self.btn_browse.clicked.connect(self._browse_data_file)
         data_layout.addWidget(self.btn_browse, 0, 1)
         self.lbl_data_status = QLabel('未加载数据')
@@ -380,9 +393,8 @@ class CalibrationPanel(QWidget, ResponsiveSplitMixin):
         plot_layout.setContentsMargins(2, 2, 2, 2)
         self.figure = Figure(figsize=(9, 6), dpi=100)
         self.canvas = FigureCanvas(self.figure)
-        self.nav_toolbar = NavigationToolbar(self.canvas, plot_page)
+        self.nav_toolbar = make_chart_toolbar(self.canvas, plot_page)
         # 布局重构：matplotlib 默认导航图标 40px+，与本项目 32px 按钮不在同一尺度
-        compact_nav_toolbar(self.nav_toolbar)
         plot_layout.addWidget(self.nav_toolbar)
         plot_layout.addWidget(self.canvas, 1)
         self.result_tabs.addTab(plot_page, '误差曲线')

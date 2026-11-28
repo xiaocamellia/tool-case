@@ -4,6 +4,18 @@
 
 ## [未发布]
 
+### 子工具页风格统一（视觉二轮）
+
+- 页身份色：工作区栏页面名前显示与首页工具卡片同色相的 glyph chip，随页签切换
+  （首页→子页身份连续）。
+- 图标语言统一：图标工厂扩充 12 个线性字形（add/home/back/forward/pan/zoom/
+  config/filter/edit/clock/calc/check）；~45 处主操作按钮补齐图标；清除试验记录
+  内嵌 emoji 字形；图表导航工具栏统一走 `make_chart_toolbar`（线性图标替换
+  matplotlib 黑色 PNG，尺寸收敛+中文 tooltip 单一入口）。
+- 图表主题 tick 色对齐新令牌；`coord_3d` 3D 场景保留深色但全部色值改吃
+  `DARK_TOKENS` 家族。
+- 验收：ui_audit 0 error / 10 warn，pytest 349 passed / 1 skipped。
+
 ### 视觉层配色优化（方案 v1 落地）
 
 - 三层表面改向：内嵌面 `sInset` 由"比页面亮"改为"比页面暗"（`#EDF1F6`），消除层级倒挂；

@@ -18,7 +18,6 @@ from PyQt5.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
-from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.figure import Figure
 
 from .ui_theme import make_font, set_text_tone, set_prop, set_variant  # V2 语义样式工具
@@ -34,8 +33,9 @@ from .logger import get_logger
 from .ui_theme import set_button_icon, style_primary_button
 from .ui_theme import SPACING_PX, SIZES_PX
 from .ui_layout import (
-    FlowLayout, ResponsiveSplitMixin, compact_combo, compact_nav_toolbar,
-    fit_columns_to_content, fill_tooltip, split_panes, sync_form_label_width,
+    FlowLayout, ResponsiveSplitMixin, compact_combo,
+    fit_columns_to_content, fill_tooltip, make_chart_toolbar,
+    split_panes, sync_form_label_width,
 )
 from .ui_containers import ViewSwitcher
 
@@ -349,6 +349,7 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         actions_layout = FlowLayout(actions)
         actions_layout.setSpacing(SPACING_PX['sp2'])
         self.btn_cmp_outlier_dimensions = QPushButton('设置备选维度')
+        set_button_icon(self.btn_cmp_outlier_dimensions, 'config')
         self.btn_cmp_outlier_dimensions.clicked.connect(
             self.configure_compare_outlier_dimensions
         )
@@ -371,10 +372,12 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         # TR-01: 一键填充
         self._bias_fill_snapshot = None
         self.btn_cmp_auto_fill = QPushButton('用平均差值一键填充')
+        set_button_icon(self.btn_cmp_auto_fill, 'apply')
         self.btn_cmp_auto_fill.clicked.connect(self._fill_bias_from_mean_error)
         self.btn_cmp_auto_fill.setEnabled(False)
 
         self.btn_cmp_undo_fill = QPushButton('撤销填充')
+        set_button_icon(self.btn_cmp_undo_fill, 'back')
         self.btn_cmp_undo_fill.clicked.connect(self._undo_bias_fill)
         self.btn_cmp_undo_fill.setEnabled(False)
 
@@ -658,7 +661,7 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
             layout.setContentsMargins(0, 0, 0, 0)
             figure = Figure(figsize=(11, 5.5), dpi=110, facecolor='white')
             canvas = FigureCanvas(figure)
-            layout.addWidget(compact_nav_toolbar(NavigationToolbar(canvas, self)))
+            layout.addWidget(make_chart_toolbar(canvas, self))
             layout.addWidget(canvas, 1)
             self.compare_figures[key] = figure
             self.compare_canvases[key] = canvas
