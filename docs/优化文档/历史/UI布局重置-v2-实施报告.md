@@ -1,6 +1,6 @@
 # UI 布局重置 v2 · 实施报告
 
-> 配套方案：`docs/优化文档/UI布局重置方案-v2-评审稿.md`
+> 配套方案：`docs/优化文档/历史/UI布局重置方案-v2-评审稿.md`
 > 代码基线：`main` @ 73d1b5d（v2.0.0）· PyQt5 5.15 / Fusion / QSS
 > 验收环境：Windows 10 · 2880×1800 @175%（逻辑 1646×1029）
 > 结论：**几何审计 error 62 → 0，warn 35 → 10；`pytest -q` 348 passed / 1 skipped（基线 339 + 新增 9 条基座用例）**
@@ -169,7 +169,7 @@ compare_splitter / tabs_cmp_results / plot_tabs / workspace_tabs / game_tabs / n
 - `radar_tool/ui_containers.py`（`ViewSwitcher`）
 - `tests/test_ui_layout_primitives.py`（9 条基座回归：FlowLayout / 表格限高 / bounded_scroll / ViewSwitcher）
 - `radar_tool/ui_audit.py`、`scripts/ui_audit.py`（P0 审计，本文档全部数字的来源）
-- `docs/优化文档/UI布局重置-v2-实施报告.md`（本文）
+- `docs/优化文档/历史/UI布局重置-v2-实施报告.md`（本文）
 
 **修改**
 

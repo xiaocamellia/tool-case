@@ -51,12 +51,10 @@ venv/
 
 # Local scratch files
 tmp*.json
-PACKAGING_GUIDE.md
-.pytest-temp/base/test_report_exports0/report.docx
-.pytest-temp/shots/view_dat2txt.png
-.pytest-temp/shots/viz_dat2txt_tab.png
-.pytest-temp/shots/view_plot.png
-.pytest-temp/shots/viz_plot_tab.png
-.pytest-temp/base/test_report_exports0/report.docx
-.pytest-temp/base/test_report_exports0/report.docx
-.pytest-temp/base/test_report_exports0/report.docx
+
+# ========== 测试残留 / 本地工具数据 / 临时诊断脚本（不入库）==========
+.pytest-temp/
+.mimocode/
+.workbuddy/
+scripts/_diag_*.py
+scripts/smoke_fonts_bak.py
