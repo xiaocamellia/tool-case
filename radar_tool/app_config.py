@@ -81,9 +81,13 @@ def _installed_font_families():
 def resolve_cjk_font_stack():
     """按本机实际安装的字体裁剪回退链。
 
-    同时满足两个约束：链首是可用的中文字体（不出现 □□□□），且链里没有
-    不存在的名字（不刷 findfont 告警）。工具箱会在不同机器上运行，所以
-    候选名全部落空时会退而求其次，从系统字体里找含 CJK 关键字的族名。
+    链首西文用 **Segoe UI** 领排（与界面字体 :data:`radar_tool.ui_theme.FONT_UI`
+    一致，2026-11-28 字体统一）：mpl 3.6+ 的 ``font.family`` 列表支持
+    **逐字 fallback**，拉丁/数字取 Segoe UI，CJK 缺字形自动落到链内中文字体
+    （同论文档 "Latin→Times，CJK→SimSun" 模式）。
+    同时满足两个约束：链内全为本机已装字体（不刷 findfont 告警），
+    且中文逐字落到可用中文字体（不出现 □□□□）。工具箱会在不同机器上运行，
+    所以候选名全部落空时会退而求其次，从系统字体里找含 CJK 关键字的族名。
     """
     installed = _installed_font_families()
     if not installed:
@@ -98,6 +102,8 @@ def resolve_cjk_font_stack():
             if any(hint in name.lower() for hint in _CJK_NAME_HINTS)
         )
         stack = extras + stack
+    if 'Segoe UI' in installed:
+        stack = ['Segoe UI'] + stack
     return stack or ['DejaVu Sans']
 
 

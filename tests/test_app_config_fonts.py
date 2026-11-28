@@ -26,6 +26,10 @@ def test_font_stack_only_contains_installed_families():
     assert CJK_FONT_STACK, '字体链不能为空'
     missing = [name for name in CJK_FONT_STACK if name not in installed]
     assert not missing, f'字体链含本机不存在的名字，会刷 findfont 告警: {missing}'
+    # 西文/数字与界面字体一致（ui_theme.FONT_UI）：Segoe UI 已装时必须领排，
+    # CJK 缺字形逐字回退到链内中文字体（mpl 3.6+ 逐字 fallback）。
+    if 'Segoe UI' in installed:
+        assert CJK_FONT_STACK[0] == 'Segoe UI', CJK_FONT_STACK
 
 
 def test_three_font_families_stay_identical():

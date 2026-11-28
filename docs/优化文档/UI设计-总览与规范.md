@@ -61,6 +61,9 @@ text-1 主文本（n900）/ text-2 次文本（n700）/ text-3 辅助（n600）/
 
 - 西文/数字 **Segoe UI** 领排，CJK 逐字回退 Microsoft YaHei UI（`FONT_UI`）；
 - 整数像素字号阶 `FONT_SIZES_PX`（11–32，冻结）+ `PreferDefaultHinting`；
+- **图表内文字同源**：matplotlib 字体栈（`app_config.resolve_cjk_font_stack`）
+  同样以 Segoe UI 领排、CJK 逐字回退雅黑（mpl 3.6+ 逐字 fallback），图内图外
+  西文一致；论文导出档用 Times New Roman + 宋体；
 - 布局预算与字体度量耦合——**改字族/字号阶必须全页重跑 ui_audit**。
 
 ### 2.6 图标语言
