@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import time
 
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QPushButton, QTableWidget,
+    QDialog, QHBoxLayout, QPushButton, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QHeaderView, QAbstractItemView,
 )
 

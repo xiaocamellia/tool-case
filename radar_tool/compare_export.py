@@ -1,31 +1,17 @@
 """Comparison result export tables and batch output."""
 import json
-import math
 import os
 import re
 from datetime import datetime
 import numpy as np
 import pandas as pd
-from PyQt5.QtCore import QObject, QThread, QTimer, Qt, pyqtSignal, pyqtSlot
-from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
-    QGridLayout, QDialog, QDialogButtonBox, QGroupBox, QHBoxLayout,
-    QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea,
-    QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QTextEdit,
-    QVBoxLayout, QWidget,
+    QFileDialog,
+    QMessageBox,
 )
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
-from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
-from matplotlib.figure import Figure
 from .plotting import export_figure
-from .alignment import (
-    apply_time_mapping, calculate_error_metrics, estimate_time_mapping,
-    interpolate_at,
-)
-from .data_loader import DataLoader, read_numeric_table
 from .error_ui import handle_ui_exception
-from .errors import ExportError, safe_exception_message
+from .errors import ExportError
 from .export_safety import (
     BatchExportError,
     atomic_export_batch,
@@ -34,9 +20,8 @@ from .export_safety import (
 )
 from .schemas import TruthReviewConfig
 from .logger import get_logger
-from .ui_theme import set_button_icon, style_primary_button
 from .compare_core import (
-    MAX_PLOT_POINTS, METRIC_BY_KEY, METRIC_COLUMN_ALIASES, METRIC_DEFINITIONS, TruthReviewWorker, _compute_truth_review, _decimate_plot_arrays, _estimate_fixed_scale_alignment, _normalize_column_name, _paired_outlier_mask, _sample_mapping, find_metric_column, resample_values_to_rate
+    METRIC_BY_KEY
 )
 logger = get_logger("compare_analysis")
 
@@ -407,7 +392,7 @@ class CompareExportMixin:
             handle_ui_exception(
                 self, logger, '导出复核结果', exc
             )
-        except (OSError, ValueError, TypeError, OverflowError) as exc:
+        except (OSError, ValueError, TypeError, OverflowError):
             export_error = ExportError(
                 '复核结果导出失败，请检查目标目录空间和文件权限'
             )

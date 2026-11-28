@@ -10,7 +10,6 @@ class SimulationPlotMixin:
         if self.array_pos is None or not hasattr(self, "array_figure"):
             return
 
-        from mpl_toolkits.mplot3d import Axes3D, art3d
 
         fig = self.array_figure
         fig.clear()

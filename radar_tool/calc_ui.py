@@ -1,31 +1,25 @@
 """PyQt calculator controls kept separate from pure formulas."""
 import math
-import numpy as np
 from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox,
-    QPushButton, QLabel, QFileDialog, QComboBox, QDoubleSpinBox,
-    QSpinBox, QMessageBox, QTextEdit, QTabWidget, QSplitter,
-    QFrame, QListWidget, QListWidgetItem, QAbstractItemView,
-    QLineEdit, QScrollArea, QStackedWidget
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QComboBox, QDoubleSpinBox,
+    QSpinBox, QSplitter,
+    QFrame, QListWidget, QListWidgetItem, QLineEdit, QScrollArea, QStackedWidget
 )
-from PyQt5.QtCore import Qt, QTimer, QCoreApplication
-from PyQt5.QtGui import QFont, QColor
-from .ui_theme import set_button_icon, style_primary_button, style_warning_button, style_calc_button
-from .ui_theme import set_variant, SIZES_PX, SPACING_PX
+from PyQt5.QtCore import Qt
+from .ui_theme import set_button_icon, style_calc_button
+from .ui_theme import set_variant, SPACING_PX
 from .ui_layout import (
     ResponsiveSplitMixin, sync_form_label_width, toggle_grid_row,
 )
 from .ui_result_card import PageHeader, ResultCard
-from .fmt import num, num_fixed, count, sci
+from .fmt import num, num_fixed, count
 from .logger import get_logger
 from .errors import safe_exception_message
 from .calc_formulas import (
     calculate_array_parameters, calculate_df_accuracy, calculate_link_budget,
 )
 from .calc_units import (
-    C, K_BOLTZ, _finite_value, _positive_value, convert_angle,
-    convert_frequency_wavelength, convert_gain_ratio, convert_length,
-    convert_power, convert_temperature, convert_unit,
+    C, K_BOLTZ, _finite_value, _positive_value, convert_unit,
 )
 
 logger = get_logger("calc_panel")

@@ -2,25 +2,11 @@
 import os
 import json
 import datetime
-import hashlib
-import shutil
-import re
-import stat
-import struct
-import copy
-import ntpath
 from typing import Any
 from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox,
-    QPushButton, QLabel, QFileDialog, QComboBox, QDoubleSpinBox,
-    QSpinBox, QMessageBox, QTextEdit, QTabWidget, QSplitter,
-    QFrame, QListWidget, QListWidgetItem, QAbstractItemView,
-    QLineEdit, QDialog, QFormLayout, QDialogButtonBox, QDateEdit,
-    QScrollArea, QMenu, QAction, QInputDialog, QCheckBox
+    QFileDialog, QComboBox, QMessageBox, QLineEdit, QDialog, QFormLayout, QDialogButtonBox, QCheckBox
 )
-from PyQt5.QtCore import Qt, QDate, QTimer
-from PyQt5.QtGui import QFont, QColor, QPixmap
-from datetime import date
+from PyQt5.QtCore import Qt
 
 Document: Any = None
 Inches: Any = lambda value: value
@@ -59,14 +45,10 @@ try:
 except ModuleNotFoundError:
     pass
 
-from .ui_theme import (
-    set_button_icon, style_primary_button, style_warning_button, style_calc_button
-)
 from .error_ui import handle_ui_exception
-from .errors import ExportError, safe_exception_message
+from .errors import ExportError
 from .logger import get_logger
-from .schemas import ProjectRecord, SCHEMA_VERSION, migrate_schema
-from .runtime_paths import get_user_data_dir, get_resource_path
+from .runtime_paths import get_user_data_dir
 from .export_safety import build_export_metadata
 logger = get_logger("exp_recorder")
 DATA_DIR = get_user_data_dir('试验数据')
@@ -735,7 +717,7 @@ class WordExportMixin:
                     message += f'\n…… 等共 {len(image_errors)} 张'
             QMessageBox.information(self, '导出成功', message)
 
-        except (OSError, ValueError, RuntimeError) as e:
+        except (OSError, ValueError, RuntimeError):
             export_error = ExportError(
                 'Word 文档导出失败，请检查目标目录权限和磁盘空间'
             )

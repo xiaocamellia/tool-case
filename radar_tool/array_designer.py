@@ -9,32 +9,29 @@ import warnings
 
 import numpy as np
 from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox,
-    QPushButton, QLabel, QFileDialog, QComboBox, QDoubleSpinBox,
-    QSpinBox, QMessageBox, QTextEdit, QTabWidget, QSplitter,
-    QFrame, QListWidget, QListWidgetItem, QAbstractItemView,
-    QLineEdit, QScrollArea, QStackedWidget, QTableWidget,
+    QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFileDialog, QComboBox, QDoubleSpinBox,
+    QSpinBox, QMessageBox, QSplitter,
+    QFrame, QAbstractItemView,
+    QLineEdit, QTableWidget,
     QTableWidgetItem, QHeaderView, QCheckBox
 )
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QFont, QColor
+from PyQt5.QtCore import Qt
 
 from matplotlib.backends.backend_qt5agg import (
     FigureCanvasQTAgg as FigureCanvas,
 )
 from matplotlib.figure import Figure
-import matplotlib.pyplot as plt
 
 from .ui_theme import (
     CHART_COLORS, make_font, repolish, set_button_icon, set_prop, set_variant,
-    style_primary_button, style_warning_button,
+    style_primary_button,
 )
 from .ui_layout import (
     FlowLayout, ResponsiveSplitMixin,
     ensure_table_rows, fill_tooltip, make_chart_toolbar,
 )
 from .ui_result_card import PageHeader
-from .fmt import MISSING, num, num_fixed
+from .fmt import MISSING, num_fixed
 from .plotting import style_axes_legend
 from .error_ui import handle_ui_exception
 from .errors import safe_exception_message

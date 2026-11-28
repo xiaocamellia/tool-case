@@ -20,8 +20,6 @@ from matplotlib.figure import Figure
 from radar_tool.app_config import (
     CJK_FONT_STACK,
     PAPER_FONT_STACK,
-    PAPER_RC_PARAMS,
-    UI_RC_PARAMS,
 )
 from radar_tool.plotting import (
     export_figure,

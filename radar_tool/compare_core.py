@@ -1,33 +1,14 @@
 """Comparison core data mapping, alignment, and truth-review calculations."""
-import json
-import math
-import os
 import re
-from datetime import datetime
 import numpy as np
 import pandas as pd
-from PyQt5.QtCore import QObject, QThread, QTimer, Qt, pyqtSignal, pyqtSlot
-from PyQt5.QtGui import QFont
-from PyQt5.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
-    QGridLayout, QDialog, QDialogButtonBox, QGroupBox, QHBoxLayout,
-    QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea,
-    QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QTextEdit,
-    QVBoxLayout, QWidget,
-)
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
-from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
-from matplotlib.figure import Figure
+from PyQt5.QtCore import QObject, pyqtSignal, pyqtSlot
 from .alignment import (
     apply_time_mapping, calculate_error_metrics, estimate_time_mapping,
     interpolate_at,
 )
-from .data_loader import DataLoader, read_numeric_table
-from .error_ui import handle_ui_exception
-from .errors import ExportError, safe_exception_message
-from .schemas import TruthReviewConfig
+from .errors import safe_exception_message
 from .logger import get_logger
-from .ui_theme import set_button_icon, style_primary_button
 logger = get_logger('compare_core')
 METRIC_DEFINITIONS = (
     {'key': 'distance', 'label': '距离', 'unit': 'm', 'truth_pos': 4, 'angular': False},

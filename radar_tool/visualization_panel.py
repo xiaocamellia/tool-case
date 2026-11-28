@@ -19,7 +19,7 @@ from PyQt5.QtWidgets import (
     QDialog, QDialogButtonBox, QFormLayout,
 )
 from PyQt5.QtCore import QObject, QPoint, QSize, Qt, QThread, pyqtSignal
-from PyQt5.QtGui import QFont, QColor
+from PyQt5.QtGui import QColor
 
 from .data_loader import DataLoader
 from .dat2txt_panel import Dat2TxtPanel
@@ -28,16 +28,14 @@ from .plotting import (
     MatplotlibCanvas, ASPECT_PRESETS, EXPORT_WIDTH_PRESETS_CM, FIG_SIZE_PRESETS,
     PLOT_LINKER,
     apply_figure_size, compact_series_label, default_export_basename,
-    export_figure, paper_style, resolve_figure_size, scaled_size_for_width,
+    paper_style, scaled_size_for_width,
     style_axis_ticks, style_axes_legend, ui_style,
 )
 from .ui_theme import (
-    SPACING_PX, CHART_COLORS, TOKENS, make_font, set_button_icon, set_variant,
-    style_primary_button, style_warning_button,
+    SPACING_PX, make_font, set_button_icon, set_variant,
 )
 from .ui_layout import (
-    FlowLayout, ResponsiveSplitMixin, bounded_scroll,
-    flow_row, hug_list_height, make_chart_toolbar, set_elided_text,
+    ResponsiveSplitMixin, flow_row, hug_list_height, make_chart_toolbar, set_elided_text,
 )
 from .error_ui import handle_ui_exception
 from .errors import ExportError, safe_exception_message
@@ -1797,7 +1795,7 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         try:
             with paper_style():
                 self._do_plot(current_view.canvas.axes, current_view)
-        except (OSError, ValueError, TypeError) as exc:
+        except (OSError, ValueError, TypeError):
             handle_ui_exception(
                 self,
                 logger,

@@ -1,36 +1,17 @@
 """Comparison rendering and plotting helpers."""
-import json
 import math
-import os
-import re
-from datetime import datetime
 import numpy as np
 import pandas as pd
-from PyQt5.QtCore import QObject, QThread, QTimer, Qt, pyqtSignal, pyqtSlot
-from PyQt5.QtGui import QFont
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
-    QGridLayout, QDialog, QDialogButtonBox, QGroupBox, QHBoxLayout,
-    QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea,
-    QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QTextEdit,
-    QVBoxLayout, QWidget)
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
-from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
-from matplotlib.figure import Figure
+    QAbstractItemView, QDialog, QDialogButtonBox, QHeaderView, QLabel, QMessageBox, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 from .ui_theme import CHART_COLORS  # V2 §3.4 图表色板
-from .ui_layout import fill_tooltip, fit_columns_to_content
-from .alignment import (
-    apply_time_mapping, calculate_error_metrics, estimate_time_mapping,
-    interpolate_at)
-from .data_loader import DataLoader, read_numeric_table
+from .ui_layout import fill_tooltip
 from .error_ui import handle_ui_exception
-from .errors import ExportError, safe_exception_message
-from .schemas import TruthReviewConfig
 from .logger import get_logger
-from .ui_theme import set_button_icon, style_primary_button
 from .plotting import style_axes_legend
 from .compare_core import (
-    MAX_PLOT_POINTS, METRIC_BY_KEY, METRIC_COLUMN_ALIASES, METRIC_DEFINITIONS, TruthReviewWorker, _compute_truth_review, _decimate_plot_arrays, _estimate_fixed_scale_alignment, _normalize_column_name, _paired_outlier_mask, _sample_mapping, find_metric_column, resample_values_to_rate
+    METRIC_BY_KEY, _decimate_plot_arrays
 )
 logger = get_logger("compare_analysis")
 

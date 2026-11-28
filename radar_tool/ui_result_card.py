@@ -20,7 +20,7 @@ import re
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
-    QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QApplication, QDialog, QFrame, QHBoxLayout, QLabel,
     QPlainTextEdit, QProgressBar, QPushButton, QSizePolicy, QVBoxLayout,
     QWidget,
 )

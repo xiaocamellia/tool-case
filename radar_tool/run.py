@@ -17,10 +17,8 @@ if _project_root not in sys.path:
     sys.path.insert(0, _project_root)
 
 from radar_tool.runtime_paths import (
-    get_launcher_dir,
     get_resource_path,
     get_user_data_dir,
-    is_frozen,
     migrate_legacy_user_data,
 )
 

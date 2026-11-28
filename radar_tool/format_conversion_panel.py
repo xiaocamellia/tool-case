@@ -7,7 +7,6 @@ import threading
 import time
 
 from PyQt5.QtCore import QObject, Qt, QThread, QTimer, pyqtSignal
-from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -28,13 +27,12 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .ui_theme import make_font, set_text_tone, set_prop, set_variant  # V2 语义样式工具
+from .ui_theme import make_font, set_text_tone, set_prop  # V2 语义样式工具
 from .ui_layout import ResponsiveSplitMixin, fill_tooltip, sync_form_label_width
 from .format_conversion import (
     FormatConversionCancelled,
     FormatConversionError,
     FormatConversionTimeout,
-    TrConversionResult,
     build_tr_amplitude_phase_bin,
     load_tr_amplitude_phase_bin,
     rows_to_tr_text,

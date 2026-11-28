@@ -4,7 +4,6 @@
 所有面板采用延迟加载，仅首次点击时才创建。
 """
 
-import os
 
 from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame,
@@ -17,7 +16,7 @@ from . import __version__
 from .background_tasks import TaskRegistry
 from .compare_analysis import CompareAnalysisMixin
 from .ui_layout import ResponsiveSplitMixin, limit_input_widths, split_panes
-from .ui_theme import (MAIN_STYLESHEET, SIZES_PX, SPACING_PX,
+from .ui_theme import (SPACING_PX,
                       apply_font_roles, apply_global_theme, repolish,
                       set_button_icon, set_variant)
 from .logger import get_logger
@@ -583,9 +582,11 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
             self._flush_loggers()
             super().closeEvent(event)
             return
-        # 强制退出
-        self._flush_loggers()
-        super().closeEvent(event)
+        # 强制退出（btn_force 或 Esc/直接关对话框）
+        if clicked in (btn_force, None):
+            self._flush_loggers()
+            super().closeEvent(event)
+            return
 
     def _collect_dirty_panels(self):
         """遍历页签收集有未保存修改的页面名（ER-06）。"""

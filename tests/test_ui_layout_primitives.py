@@ -12,7 +12,6 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt5.QtCore import QSize, Qt
 from PyQt5.QtWidgets import QApplication, QLabel, QPushButton, QTableWidget, QWidget
 
 from radar_tool.ui_containers import ViewSwitcher

@@ -3,21 +3,15 @@
 基于 PyQt5，内置四款休闲小游戏：频谱2048、阵列贪吃蛇、信号源猎手、干扰源扫雷
 """
 
-import sys
-import os
 import random
 import math
-import numpy as np
 from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox,
-    QPushButton, QLabel, QMessageBox, QTextEdit, QTabWidget,
-    QSplitter, QFrame, QListWidget, QListWidgetItem, QAbstractItemView,
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QMessageBox, QTabWidget,
     QButtonGroup, QRadioButton
 )
-from PyQt5.QtCore import Qt, QTimer, QRect, QPoint, QPointF, QSize
-from PyQt5.QtGui import QFont, QColor, QPainter, QBrush, QPen, QPixmap
+from PyQt5.QtCore import Qt, QTimer, QRect, QPoint, QPointF
+from PyQt5.QtGui import QFont, QColor, QPainter, QBrush, QPen
 
-from .ui_theme import set_button_icon, style_primary_button, style_warning_button
 from .logger import get_logger
 
 logger = get_logger('game_panel')
@@ -583,7 +577,7 @@ class SignalHunter(QWidget):
         self._init_level(self.level)
         self.active = True
         self.timer.start(1000)
-        self.btn_start.setText('运行中...')
+        self.btn_start.setText('运行中…')
         self.lbl_hint.setText('移动鼠标旋转阵列，找到所有信号源！')
         self.setFocus()
 

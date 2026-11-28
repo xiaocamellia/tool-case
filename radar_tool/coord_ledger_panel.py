@@ -10,7 +10,7 @@ import os
 from typing import Dict, List, Optional
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QColor, QFont
+from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
     QComboBox,
     QDialog,
@@ -42,9 +42,8 @@ from .ui_theme import TOKENS, SPACING_PX, SIZES_PX, make_font, set_button_icon
 from .ui_layout import (
     ResponsiveSplitMixin, bounded_scroll, compact_combo,
     fit_columns_to_content, fit_table_rows, fill_tooltip, flow_row,
-    split_panes, wrap_buttons,
 )  # V2 语义令牌
-from .ui_theme import set_text_tone, set_prop, set_variant  # V2 语义样式工具
+from .ui_theme import set_text_tone, set_variant  # V2 语义样式工具
 from .coord_core import Ledger
 from .coord_core import formatting as fmt
 from .coord_core.compare import VERDICT_LABELS
@@ -367,19 +366,9 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
     # ------------------------------------------------------------------
     # UI
     # ------------------------------------------------------------------
-
-    def showEvent(self, event):
-        """首次显示时按窗口实际宽度重设三栏尺寸，避免默认均分挤占两侧。"""
-        super().showEvent(event)
-        if getattr(self, "_splitter_initialized", False):
-            return
-        self._splitter_initialized = True
-        total = self.splitter.width()
-        weights = [280, 660, 320]
-        if total > 800:
-            scale = total / sum(weights)
-            sizes = [max(200, int(weight * scale)) for weight in weights]
-            self.splitter.setSizes(sizes)
+    # 注：曾有第二个 showEvent 做一次性三栏尺寸初始化（写死 [280,660,320]），
+    # 被下方响应式体系的 showEvent 静默覆盖（F811），2026-11-28 审核修复时
+    # 确认其职责已由 ResponsiveSplitMixin._responsive_splits 取代，遂删除。
 
     def _init_ui(self) -> None:
         root = QVBoxLayout(self)

@@ -6,7 +6,7 @@ import os
 import shutil
 import tempfile
 from datetime import datetime
-from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, Mapping, Optional, Sequence
 
 import pandas as pd
 

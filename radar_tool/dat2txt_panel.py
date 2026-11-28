@@ -181,7 +181,7 @@ class Dat2TxtPanel(QWidget):
         self.edit_dat_path.setPlaceholderText('选择雷达模拟器记录的 .dat 文件')
         self.edit_dat_path.editingFinished.connect(self._on_dat_path_edited)
         grid.addWidget(self.edit_dat_path, 1, 1, 1, 2)
-        self.btn_browse_dat = QPushButton('浏览...')
+        self.btn_browse_dat = QPushButton('浏览…')
         self.btn_browse_dat.clicked.connect(self._browse_dat)
         set_button_icon(self.btn_browse_dat, 'open')
         grid.addWidget(self.btn_browse_dat, 1, 3)
@@ -190,7 +190,7 @@ class Dat2TxtPanel(QWidget):
         self.edit_txt_path = QLineEdit()
         self.edit_txt_path.setPlaceholderText('默认与 dat 同目录，{表名}_{时间戳}_export.txt')
         grid.addWidget(self.edit_txt_path, 2, 1, 1, 2)
-        self.btn_browse_out = QPushButton('另存为...')
+        self.btn_browse_out = QPushButton('另存为…')
         self.btn_browse_out.clicked.connect(self._browse_out)
         set_button_icon(self.btn_browse_out, 'save')
         grid.addWidget(self.btn_browse_out, 2, 3)
@@ -481,7 +481,7 @@ class Dat2TxtPanel(QWidget):
         self.btn_load_result.setEnabled(False)
         self._last_result = None
         self.progress_bar.setValue(0)
-        self.lbl_status.setText('开始加载文件...')
+        self.lbl_status.setText('开始加载文件…')
         set_text_tone(self.lbl_status, 'primary')
         self._append_log('开始导出：%s -> %s' % (dat_path, txt_path))
 
@@ -513,7 +513,7 @@ class Dat2TxtPanel(QWidget):
     def _request_cancel(self):
         if self._export_worker is not None:
             self._export_worker.cancel()
-        self.lbl_status.setText('正在取消...')
+        self.lbl_status.setText('正在取消…')
         set_text_tone(self.lbl_status, 'warning')
 
     def _on_progress(self, percent, message):

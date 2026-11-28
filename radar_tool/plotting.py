@@ -16,8 +16,6 @@ from matplotlib.figure import Figure
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 
 from .app_config import (
-    COLORS,
-    LINESTYLES,
     PAPER_RC_PARAMS,
     UI_RC_PARAMS,
     get_style_params,
@@ -339,7 +337,6 @@ class MatplotlibCanvas(FigureCanvas):
             axes = self.figure.subplots(self._nrows, self._ncols, sharey=True)
         else:
             axes = self.figure.subplots(self._nrows, self._ncols)
-        import numpy as np
         flat = np.atleast_1d(axes).ravel().tolist()
         self._axes_list = flat
         # 兼容旧代码：.axes 指向左上角（或第一格），多轴时另用 axes_list

@@ -9,22 +9,14 @@ import datetime
 import hashlib
 import shutil
 import re
-import stat
-import struct
-import copy
-import ntpath
 from typing import Any
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox,
-    QPushButton, QLabel, QFileDialog, QComboBox, QDoubleSpinBox,
-    QSpinBox, QMessageBox, QTextEdit, QTabWidget, QSplitter,
-    QFrame, QListWidget, QListWidgetItem, QAbstractItemView,
-    QLineEdit, QDialog, QFormLayout, QDialogButtonBox, QDateEdit,
-    QScrollArea, QMenu, QAction, QInputDialog, QCheckBox
+    QPushButton, QLabel, QFileDialog, QComboBox, QMessageBox, QTextEdit, QTabWidget, QSplitter,
+    QFrame, QListWidget, QListWidgetItem, QLineEdit, QDialog, QDialogButtonBox, QDateEdit,
+    QScrollArea, QMenu, QAction, QInputDialog
 )
-from PyQt5.QtCore import Qt, QDate, QTimer
-from PyQt5.QtGui import QFont, QColor, QPixmap
-from datetime import date
+from PyQt5.QtCore import Qt, QDate
 
 Document: Any = None
 Inches: Any = lambda value: value
@@ -63,16 +55,15 @@ try:
 except ModuleNotFoundError:
     pass
 
-from .ui_theme import set_text_tone, set_prop, set_variant, SPACING_PX
+from .ui_theme import set_text_tone, set_variant, SPACING_PX
 from .ui_layout import form_label, sync_form_label_width
 from .ui_theme import (
-    set_button_icon, style_primary_button, style_warning_button, style_calc_button
+    set_button_icon, style_primary_button, style_warning_button
 )
-from .error_ui import handle_ui_exception
-from .errors import ExportError, safe_exception_message
+from .errors import safe_exception_message
 from .logger import get_logger
-from .schemas import ProjectRecord, SCHEMA_VERSION, migrate_schema, PROJECT_RECORD_SCHEMA_VERSION
-from .runtime_paths import get_user_data_dir, get_resource_path
+from .schemas import PROJECT_RECORD_SCHEMA_VERSION
+from .runtime_paths import get_user_data_dir
 
 logger = get_logger('exp_recorder')
 
@@ -473,7 +464,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         content_group = QGroupBox('试验内容')
         content_layout = QVBoxLayout(content_group)
         self.edit_content = QTextEdit()
-        self.edit_content.setPlaceholderText('描述试验目的、测试项目、配置信息等...')
+        self.edit_content.setPlaceholderText('描述试验目的、测试项目、配置信息等…')
         self.edit_content.setMinimumHeight(100)
         self.edit_content.textChanged.connect(self._mark_record_dirty)
         content_layout.addWidget(self.edit_content)
@@ -507,7 +498,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         concl_group = QGroupBox('结论与问题')
         concl_layout = QVBoxLayout(concl_group)
         self.edit_conclusion = QTextEdit()
-        self.edit_conclusion.setPlaceholderText('试验结论、问题汇总、后续计划...')
+        self.edit_conclusion.setPlaceholderText('试验结论、问题汇总、后续计划…')
         self.edit_conclusion.setMinimumHeight(80)
         self.edit_conclusion.textChanged.connect(self._mark_record_dirty)
         concl_layout.addWidget(self.edit_conclusion)
@@ -543,7 +534,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
 
         # 操作描述
         desc_edit = QTextEdit()
-        desc_edit.setPlaceholderText('操作描述和现象...')
+        desc_edit.setPlaceholderText('操作描述和现象…')
         desc_edit.setMaximumHeight(60)
         step_layout.addWidget(desc_edit)
 
@@ -913,7 +904,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         self.edit_title.setText(rec.get('title', ''))
         try:
             self.edit_date.setDate(QDate.fromString(rec.get('date', datetime.date.today().isoformat()), 'yyyy-MM-dd'))
-        except:
+        except Exception:
             self.edit_date.setDate(QDate.currentDate())
         self.edit_personnel.setText(rec.get('personnel', ''))
         self.edit_location.setText(rec.get('location', ''))

@@ -288,7 +288,7 @@ def calculate_array_parameters(
         if dx_lam > 1 or dy_lam > 1:
             spacing = max(dx_lam, dy_lam)
             grating = math.degrees(math.asin(min(1.0 / spacing, 1.0)))
-            warning = f'存在大于 1λ 的方向间距，可能产生栅瓣'
+            warning = '存在大于 1λ 的方向间距，可能产生栅瓣'
         else:
             grating = None
             warning = 'X/Y 间距均不超过 1λ，无一维栅瓣风险'

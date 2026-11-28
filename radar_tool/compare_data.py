@@ -1,40 +1,23 @@
 """Comparison data loading, filtering, and statistics."""
-import json
-import math
 import os
-import re
 import threading
-from datetime import datetime
 import numpy as np
 import pandas as pd
-from PyQt5.QtCore import QObject, QThread, QTimer, Qt, pyqtSignal, pyqtSlot
-from PyQt5.QtGui import QFont
+from PyQt5.QtCore import QObject, QThread, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
-    QGridLayout, QDialog, QDialogButtonBox, QGroupBox, QHBoxLayout,
-    QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea,
-    QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QTextEdit,
-    QVBoxLayout, QWidget,
+    QCheckBox, QDoubleSpinBox, QFileDialog,
+    QGridLayout, QDialog, QDialogButtonBox, QLabel, QMessageBox,
 )
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
-from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
-from matplotlib.figure import Figure
-from .ui_theme import set_text_tone, set_prop, set_variant  # V2 语义样式工具
-from .alignment import (
-    apply_time_mapping, calculate_error_metrics, estimate_time_mapping,
-    interpolate_at,
-)
+from .ui_theme import set_text_tone  # V2 语义样式工具
 from .background_tasks import (
     ensure_task_can_start, register_background_task, task_result_is_current,
 )
 from .data_loader import DataLoader, read_numeric_table
 from .error_ui import handle_ui_exception
-from .errors import ExportError, safe_exception_message
-from .schemas import TruthReviewConfig
+from .errors import safe_exception_message
 from .logger import get_logger
-from .ui_theme import set_button_icon, style_primary_button
 from .compare_core import (
-    MAX_PLOT_POINTS, METRIC_BY_KEY, METRIC_COLUMN_ALIASES, METRIC_DEFINITIONS, TruthReviewWorker, _compute_truth_review, _decimate_plot_arrays, _estimate_fixed_scale_alignment, _normalize_column_name, _paired_outlier_mask, _sample_mapping, find_metric_column, resample_values_to_rate
+    METRIC_BY_KEY, METRIC_DEFINITIONS, find_metric_column
 )
 logger = get_logger("compare_analysis")
 

@@ -4,6 +4,14 @@
 
 ## [未发布]
 
+### 审核整改（UI 三方审核报告 ①-⑤ 全清）
+
+- 修复 `coord_ledger_panel` showEvent 被静默重定义（major，删除被响应式体系取代的旧实现）；
+  12 处 UI 文案 `...`→`…`；裸 except 收紧；对话框兜底分支显式化。
+- ruff 批量清理 602→146（509 autofix）；引入 `pyqt5-stubs==5.15.6.0`（dev 依赖），
+  mypy 173 条类型债立为烧减基线。
+- 验证：ui_audit 0 error/10 warn 不变，pytest 349 passed / 1 skipped，F811/E722 清零。
+
 ### 字体统一（图表对齐界面）
 
 - matplotlib 图表字体栈改为 **Segoe UI 领排**（与界面 `FONT_UI` 一致），CJK 逐字

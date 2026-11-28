@@ -17,7 +17,6 @@ from PyQt5.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
-    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -64,13 +63,11 @@ from .export_safety import (
 from .logger import get_logger
 from .plotting import export_figure
 from .ui_theme import (
-    CHART_COLORS, TOKENS, set_button_icon, set_prop, set_variant,
-    style_primary_button, style_warning_button, SPACING_PX, SIZES_PX,
+    CHART_COLORS, TOKENS, set_button_icon, set_prop, style_primary_button, style_warning_button, SPACING_PX, SIZES_PX,
 )
 from .ui_layout import (
     ResponsiveSplitMixin, fit_columns_to_content,
-    fill_tooltip, make_chart_toolbar, set_table_height, split_panes,
-    sync_form_label_width,
+    fill_tooltip, make_chart_toolbar, set_table_height, sync_form_label_width,
 )
 from .ui_result_card import KpiCard
 from .fmt import count, delta, num, num_fixed
@@ -790,7 +787,7 @@ class CalibrationPanel(QWidget, ResponsiveSplitMixin):
         )
         self._calibration_thread.finished.connect(self._cleanup_calibration_thread)
         self.btn_run.setEnabled(False)
-        self.btn_run.setText('校正计算中...')
+        self.btn_run.setText('校正计算中…')
         self.txt_result.setPlainText(
             f'正在校正\n批次：{profile["name"]}\n样本数：{self.calibration_data["sample_count"]}')
         self._show_status('测向校正正在后台运行...')
@@ -1017,7 +1014,7 @@ class CalibrationPanel(QWidget, ResponsiveSplitMixin):
                     )
 
             atomic_export_batch(batch_target, write_batch)
-        except (OSError, ValueError, TypeError) as exc:
+        except (OSError, ValueError, TypeError):
             handle_ui_exception(
                 self,
                 logger,

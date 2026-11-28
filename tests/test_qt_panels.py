@@ -192,7 +192,7 @@ def test_interferometer_clear_control_resets_result_panels():
 
 def test_interferometer_custom_coords_and_default_snr_take_effect():
     import numpy as np
-    from unittest.mock import patch, MagicMock
+    from unittest.mock import patch
 
     _app()
     panel = InterferometerSimPanel()

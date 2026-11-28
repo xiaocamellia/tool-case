@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import matplotlib
@@ -16,16 +15,13 @@ from radar_tool.app_config import (
     PAPER_FONT_STACK,
     PAPER_RC_PARAMS,
     UI_RC_PARAMS,
-    get_style_params,
 )
 from radar_tool.plotting import (
     MatplotlibCanvas,
-    PLOT_LINKER,
     PlotLinker,
     export_figure,
     paper_style,
     restyle_figure_from_rc,
-    ui_style,
 )
 
 

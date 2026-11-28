@@ -8,48 +8,35 @@ from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox,
     QPushButton, QLabel, QFileDialog, QComboBox, QDoubleSpinBox,
     QSpinBox, QMessageBox, QTextEdit, QTabWidget, QTableWidget,
-    QTableWidgetItem, QHeaderView, QCheckBox, QSplitter, QFrame,
-    QLineEdit, QAbstractItemView
+    QTableWidgetItem, QHeaderView, QCheckBox, QSplitter, QLineEdit
 )
-from PyQt5.QtCore import Qt, QObject, QThread, pyqtSignal
-from PyQt5.QtGui import QFont, QColor
+from PyQt5.QtCore import Qt, QThread
 from matplotlib.backends.backend_qt5agg import (
     FigureCanvasQTAgg as FigureCanvas,
 )
 from matplotlib.figure import Figure
 
-from .ui_theme import make_font, set_text_tone, set_prop, set_variant  # V2 语义样式工具
+from .ui_theme import make_font, set_text_tone  # V2 语义样式工具
 from .ui_theme import set_button_icon, style_primary_button, style_warning_button
 from .ui_theme import SPACING_PX, SIZES_PX
 from .ui_layout import (
     ResponsiveSplitMixin, fit_columns_to_content,
-    fill_tooltip, form_label, limit_input_widths, make_chart_toolbar,
+    form_label, limit_input_widths, make_chart_toolbar,
     set_table_height,
-    split_panes, sync_form_label_width,
+    sync_form_label_width,
 )
 from .error_ui import handle_ui_exception
-from .errors import log_exception, safe_exception_message
 from .logger import get_logger
 
 logger = get_logger('interferometer_sim')
 from .algorithms import (
     C,
-    compute_array_manifold_2d,
-    generate_received_signal,
-    bartlett_doa_1d,
-    music_doa_1d,
-    bartlett_doa_2d,
-    music_doa_2d,
-    esprit_doa,
-    monte_carlo_evaluation,
     create_ula,
     create_uca,
     create_l_array,
     create_rect_array,
 )
 from .simulation_service import (
-    _pick_top_peaks_1d,
-    _pick_top_peaks_2d,
     SimulationWorker,
     MonteCarloWorker,
 )
@@ -768,7 +755,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
     
     def edit_custom_coords(self):
         """打开自定义坐标编辑对话框"""
-        from PyQt5.QtWidgets import QDialog, QTableWidget, QHeaderView
+        from PyQt5.QtWidgets import QDialog, QTableWidget
 
         dialog = QDialog(self)
         dialog.setWindowTitle('自定义阵元坐标编辑')
@@ -890,7 +877,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
                 y = float(self.coords_table.item(i, 0).text())
                 z = float(self.coords_table.item(i, 1).text())
                 coords.append([y, z])
-            except (ValueError, AttributeError) as e:
+            except (ValueError, AttributeError):
                 QMessageBox.warning(self, '格式错误', f'第 {i+1} 行坐标格式无效')
                 return
         
@@ -987,7 +974,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
             }
 
             self.btn_run.setEnabled(False)
-            self.btn_run.setText('仿真计算中...')
+            self.btn_run.setText('仿真计算中…')
             self.txt_stats.setText(
                 f'仿真正在后台运行...\n快拍数: {self.spin_snapshots.value()}\n扫描步长: {theta_step}°'
             )
@@ -1206,7 +1193,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
             }
 
             self.btn_mc.setEnabled(False)
-            self.btn_mc.setText('蒙特卡洛计算中...')
+            self.btn_mc.setText('蒙特卡洛计算中…')
             self.txt_stats.setText(f'蒙特卡洛分析正在后台运行...\n试验次数: {N_trials}\n扫描步长: {mc_step}°')
             self._show_status('蒙特卡洛分析正在后台运行...')
 

@@ -10,7 +10,6 @@ import pytest
 
 from radar_tool.runtime_paths import (
     _safe_join,
-    get_bundle_root,
     get_resource_path,
     get_user_data_dir,
     get_user_data_root,

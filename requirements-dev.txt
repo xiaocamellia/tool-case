@@ -3,3 +3,4 @@ pytest==8.3.5
 ruff==0.8.6
 mypy==1.14.1
 pip-audit==2.7.3
+pyqt5-stubs==5.15.6.0

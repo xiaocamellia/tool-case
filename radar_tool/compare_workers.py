@@ -1,38 +1,17 @@
 """Background comparison analysis orchestration."""
-import json
-import math
-import os
-import re
-from datetime import datetime
 import numpy as np
 import pandas as pd
-from PyQt5.QtCore import QObject, QThread, QTimer, Qt, pyqtSignal, pyqtSlot
-from PyQt5.QtGui import QFont
+from PyQt5.QtCore import QThread
 from PyQt5.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
-    QGridLayout, QDialog, QDialogButtonBox, QGroupBox, QHBoxLayout,
-    QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea,
-    QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QTextEdit,
-    QVBoxLayout, QWidget,
+    QMessageBox,
 )
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
-from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as NavigationToolbar
-from matplotlib.figure import Figure
-from .alignment import (
-    apply_time_mapping, calculate_error_metrics, estimate_time_mapping,
-    interpolate_at,
-)
-from .data_loader import DataLoader, read_numeric_table
 from .error_ui import handle_ui_exception
-from .errors import ExportError, safe_exception_message
-from .schemas import TruthReviewConfig
 from .logger import get_logger
-from .ui_theme import set_button_icon, style_primary_button
 from .background_tasks import (
     ensure_task_can_start, register_background_task, task_result_is_current,
 )
 from .compare_core import (
-    MAX_PLOT_POINTS, METRIC_BY_KEY, METRIC_COLUMN_ALIASES, METRIC_DEFINITIONS, TruthReviewWorker, _compute_truth_review, _decimate_plot_arrays, _estimate_fixed_scale_alignment, _normalize_column_name, _paired_outlier_mask, _sample_mapping, find_metric_column, resample_values_to_rate
+    TruthReviewWorker
 )
 logger = get_logger("compare_analysis")
 
@@ -187,7 +166,7 @@ class CompareWorkerMixin:
         thread.start()
     def _set_compare_busy(self, busy):
         self.btn_cmp_run.setEnabled(not busy)
-        self.btn_cmp_run.setText('正在后台计算...' if busy else '第 1 步：粗对齐')
+        self.btn_cmp_run.setText('正在后台计算…' if busy else '第 1 步：粗对齐')
         self.btn_cmp_run_fine.setEnabled(
             not busy and getattr(self, 'compare_coarse_mapping', None) is not None
         )
