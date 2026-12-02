@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 from typing import Dict, List, Optional
 
 from . import exp_recorder as _context
@@ -265,14 +266,19 @@ def save_templates(
         logger.error('模板库 Schema 校验失败: %s', exc)
         return False, f'Schema 校验失败: {exc}'
 
-    temporary_path = filepath + '.tmp'
+    temporary_path = ''
     try:
         backup_status = _backup_valid_json(filepath, normalize_templates_payload)
         if backup_status is False:
             if _quarantine_corrupt_file(filepath) is None and os.path.lexists(filepath):
                 return False, '无法隔离损坏的模板库文件'
         os.makedirs(os.path.dirname(filepath), exist_ok=True)
-        with open(temporary_path, 'w', encoding='utf-8') as handle:
+        descriptor, temporary_path = tempfile.mkstemp(
+            prefix=f'.{os.path.basename(filepath)}.',
+            suffix='.tmp',
+            dir=os.path.dirname(os.path.abspath(filepath)) or '.',
+        )
+        with os.fdopen(descriptor, 'w', encoding='utf-8') as handle:
             json.dump(document, handle, ensure_ascii=False, indent=2)
             handle.flush()
             os.fsync(handle.fileno())
@@ -280,7 +286,7 @@ def save_templates(
         return True, ''
     except Exception as exc:
         logger.error('保存模板库失败: %s', type(exc).__name__)
-        if os.path.exists(temporary_path):
+        if temporary_path and os.path.exists(temporary_path):
             try:
                 os.remove(temporary_path)
             except OSError:

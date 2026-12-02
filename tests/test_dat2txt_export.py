@@ -13,6 +13,8 @@ import pytest
 
 from radar_tool.dat2txt_core import (
     DATASETS,
+    ExportCancelled,
+    ExportError,
     ExportRequest,
     bcd_bytes_to_datetime,
     column_file_path,
@@ -226,3 +228,116 @@ def test_every_registered_dataset_has_definition_csv():
         specs = load_dataset_specs(dataset)
         assert specs, dataset.key
         assert dataset.frame_length > dataset.frame_data_length >= 6
+
+
+def _temp_residue(directory):
+    return [
+        entry.name
+        for entry in directory.iterdir()
+        if entry.name.endswith('.tmp') or '.tmp-' in entry.name
+    ]
+
+
+def test_export_missing_dat_leaves_no_output_files(tmp_path):
+    """SEC-C-03：dat 不存在时不得留下 txt 或列名文件。"""
+    txt_path = tmp_path / 'missing.txt'
+
+    with pytest.raises(ExportError, match='dat源文件不存在'):
+        export_all(str(tmp_path / 'not-there.dat'), str(txt_path))
+
+    assert not txt_path.exists()
+    assert not (tmp_path / 'missing列名.txt').exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_export_rejects_empty_and_short_dat_without_outputs(tmp_path):
+    """SEC-C-03：size=0 / size<frame_length 在写盘前给出明确结论，不留半成品。"""
+    empty_dat = write_dat(tmp_path / 'empty.dat', [])
+    empty_txt = tmp_path / 'empty.txt'
+    with pytest.raises(ExportError, match='dat源文件为空'):
+        export_all(empty_dat, str(empty_txt))
+    assert not empty_txt.exists()
+    assert not (tmp_path / 'empty列名.txt').exists()
+
+    short_dat = tmp_path / 'short.dat'
+    short_dat.write_bytes(b'\x00' * (DATASET.frame_length - 1))
+    short_txt = tmp_path / 'short.txt'
+    with pytest.raises(ExportError, match='不足一帧'):
+        export_all(str(short_dat), str(short_txt))
+    assert not short_txt.exists()
+    assert not (tmp_path / 'short列名.txt').exists()
+    assert _temp_residue(tmp_path) == []
+
+
+def test_export_cancel_keeps_existing_targets_and_cleans_temp(tmp_path):
+    """SEC-C-03：中途取消不得覆盖已有同名目标，也不得留下临时文件。"""
+    dat_path = write_dat(
+        tmp_path / 'cancel.dat',
+        [build_frame(second % 60, b'') for second in range(5000)],
+    )
+    txt_path = tmp_path / 'cancel.txt'
+    column_path = tmp_path / 'cancel列名.txt'
+    original_txt = b'ORIGINAL-TXT'
+    original_column = b'ORIGINAL-COLUMN'
+    txt_path.write_bytes(original_txt)
+    column_path.write_bytes(original_column)
+
+    calls = {'count': 0}
+
+    def cancel():
+        calls['count'] += 1
+        return calls['count'] >= 2
+
+    request = ExportRequest(
+        dat_path=dat_path,
+        txt_path=str(txt_path),
+        code_id=DATASET.code_id,
+        start_time=datetime(2000, 1, 1),
+        end_time=datetime(2099, 12, 31, 23, 59, 59),
+    )
+    with pytest.raises(ExportCancelled):
+        export_dat(request, cancel=cancel)
+
+    assert txt_path.read_bytes() == original_txt
+    assert column_path.read_bytes() == original_column
+    assert _temp_residue(tmp_path) == []
+
+
+def test_export_midway_error_keeps_existing_targets_and_cleans_temp(tmp_path):
+    """SEC-C-03：写盘中途失败（非法时间戳）不覆盖已有目标、无残留。"""
+    bad_stamp = bytes(
+        [_bcd(26), _bcd(13), _bcd(22), _bcd(11), _bcd(57), _bcd(48)]
+    )
+    bad_frame = bad_stamp + b'\x00' * DATASET.frame_data_length
+    dat_path = write_dat(
+        tmp_path / 'broken.dat',
+        [build_frame(47, b''), bad_frame],
+    )
+    txt_path = tmp_path / 'broken.txt'
+    column_path = tmp_path / 'broken列名.txt'
+    original_txt = b'ORIGINAL-TXT'
+    original_column = b'ORIGINAL-COLUMN'
+    txt_path.write_bytes(original_txt)
+    column_path.write_bytes(original_column)
+
+    with pytest.raises(ExportError, match='时间戳非法'):
+        export_all(dat_path, str(txt_path))
+
+    assert txt_path.read_bytes() == original_txt
+    assert column_path.read_bytes() == original_column
+    assert _temp_residue(tmp_path) == []
+
+
+def test_successful_export_publishes_atomically_without_temp_residue(tmp_path):
+    """成功路径：两个目标文件都发布，且目录内无临时文件残留。"""
+    dat_path = write_dat(
+        tmp_path / 'ok.dat', [build_frame(47, b''), build_frame(48, b'')]
+    )
+    txt_path = tmp_path / 'ok.txt'
+
+    result = export_all(dat_path, str(txt_path))
+
+    assert result.written_lines == 2
+    assert txt_path.is_file()
+    assert (tmp_path / 'ok列名.txt').is_file()
+    assert _temp_residue(tmp_path) == []

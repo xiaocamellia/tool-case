@@ -1,4 +1,4 @@
-"""频谱分析面板离屏冒烟测试：加载、参数、后台计算与绘图渲染。"""
+﻿"""频谱分析面板离屏冒烟测试：加载、参数、后台计算与绘图渲染。"""
 
 from __future__ import annotations
 
@@ -11,8 +11,9 @@ import numpy as np
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtWidgets import QApplication, QFileDialog, QMessageBox
 
+import radar_tool.spectrum_panel as spectrum_panel_module
 from radar_tool.spectrum_core import DEFAULT_PARAMS
 from radar_tool.spectrum_panel import SpectrumComputeWorker, SpectrumPanel
 
@@ -160,6 +161,89 @@ class SpectrumPanelTests(unittest.TestCase):
             header = fh.readline().strip()
         self.assertIn('freq', header)
 
+
+
+
+    def test_worker_failure_reports_real_reason_not_typeerror(self):
+        worker = SpectrumComputeWorker(
+            [{"method": "unknown", "y": [1.0, 2.0], "fs": 1.0}]
+        )
+        failed = []
+        worker.failed.connect(failed.append)
+        worker.run()
+        self.assertTrue(failed)
+        self.assertIn("未知分析方法", failed[-1])
+        self.assertNotIn("TypeError", failed[-1])
+
+    def test_load_failure_reports_real_reason_not_typeerror(self):
+        messages = []
+        self.panel._show_error = lambda context, message: messages.append(
+            (context, message)
+        )
+        with mock.patch.object(
+            spectrum_panel_module,
+            "_load_dataset_payload",
+            side_effect=OSError(13, "Permission denied", self.csv_path),
+        ):
+            self.panel.load_dataset_path(self.csv_path)
+        self.assertTrue(messages)
+        context, message = messages[-1]
+        self.assertEqual(context, "加载数据文件")
+        self.assertIn("加载数据文件失败", message)
+        self.assertIn("Permission denied", message)
+        self.assertNotIn("TypeError", message)
+
+    def test_export_figure_failure_reports_real_reason_not_typeerror(self):
+        warnings = []
+        with mock.patch.object(self.panel, "_current_figure", return_value=object()), \
+             mock.patch.object(
+                 QFileDialog,
+                 "getSaveFileName",
+                 return_value=(os.path.join(self._tmp.name, "x.png"), "PNG (*.png)"),
+             ), \
+             mock.patch.object(
+                 spectrum_panel_module,
+                 "export_figure",
+                 side_effect=OSError(13, "Permission denied", "x.png"),
+             ), \
+             mock.patch.object(
+                 QMessageBox,
+                 "warning",
+                 lambda *args, **kwargs: warnings.append(
+                     args[2] if len(args) > 2 else args
+                 ),
+             ):
+            self.panel.export_current_figure()
+        self.assertTrue(warnings)
+        self.assertIn("导出失败", warnings[-1])
+        self.assertIn("Permission denied", warnings[-1])
+        self.assertNotIn("TypeError", warnings[-1])
+
+    def test_export_csv_failure_reports_real_reason_not_typeerror(self):
+        self.panel.load_dataset_path(self.csv_path)
+        self.panel.list_columns.setCurrentRow(1)
+        self.panel.spin_fs.setValue(500.0)
+        requests = self.panel._build_requests(all_methods=False)
+        worker = SpectrumComputeWorker(requests)
+        captured = {}
+        worker.succeeded.connect(lambda payload: captured.update(payload))
+        worker.run()
+        self.panel._results = captured["results"]
+        warnings = []
+        with mock.patch.object(
+            QFileDialog,
+            "getSaveFileName",
+            return_value=(self._tmp.name, "CSV (*.csv)"),
+        ), mock.patch.object(
+            QMessageBox,
+            "warning",
+            lambda *args, **kwargs: warnings.append(args[2] if len(args) > 2 else args),
+        ):
+            self.panel.export_spectrum_csv()
+        self.assertTrue(warnings)
+        self.assertIn("导出失败", warnings[-1])
+        self.assertNotIn("发生未预期错误", warnings[-1])
+        self.assertNotIn("TypeError", warnings[-1])
 
 
 if __name__ == '__main__':

@@ -9,6 +9,7 @@ import logging
 import math
 import os
 import shutil
+import tempfile
 import uuid
 
 from .runtime_paths import get_user_data_dir
@@ -87,12 +88,19 @@ def _backup_valid_json(filepath, validator):
     except (OSError, ValueError, TypeError, OverflowError, RecursionError):
         return False
     backup_path = filepath + '.bak'
-    temporary_path = backup_path + '.tmp'
+    directory = os.path.dirname(os.path.abspath(backup_path)) or '.'
+    temporary_path = ''
     try:
+        descriptor, temporary_path = tempfile.mkstemp(
+            prefix=f'.{os.path.basename(backup_path)}.',
+            suffix='.tmp',
+            dir=directory,
+        )
+        os.close(descriptor)
         shutil.copy2(filepath, temporary_path)
         os.replace(temporary_path, backup_path)
     except OSError:
-        if os.path.exists(temporary_path):
+        if temporary_path and os.path.exists(temporary_path):
             try:
                 os.remove(temporary_path)
             except OSError:
@@ -317,13 +325,13 @@ class CalibrationBatchStore:
             self._profiles.append(normalized)
 
     def _save(self):
-        directory = os.path.dirname(os.path.abspath(self.filepath))
+        directory = os.path.dirname(os.path.abspath(self.filepath)) or '.'
         os.makedirs(directory, exist_ok=True)
-        temporary_path = self.filepath + '.tmp'
         payload = {
             'schema_version': self.VERSION,
             'profiles': self._profiles,
         }
+        temporary_path = ''
         try:
             self._validate_payload(payload)
             backup_status = _backup_valid_json(
@@ -335,13 +343,18 @@ class CalibrationBatchStore:
                     and os.path.lexists(self.filepath)
                 ):
                     raise RuntimeError('无法隔离损坏的批次参数库文件')
-            with open(temporary_path, 'w', encoding='utf-8') as file:
+            descriptor, temporary_path = tempfile.mkstemp(
+                prefix=f'.{os.path.basename(self.filepath)}.',
+                suffix='.tmp',
+                dir=directory,
+            )
+            with os.fdopen(descriptor, 'w', encoding='utf-8') as file:
                 json.dump(payload, file, ensure_ascii=False, indent=2)
                 file.flush()
                 os.fsync(file.fileno())
             os.replace(temporary_path, self.filepath)
         except Exception:
-            if os.path.exists(temporary_path):
+            if temporary_path and os.path.exists(temporary_path):
                 try:
                     os.remove(temporary_path)
                 except OSError:

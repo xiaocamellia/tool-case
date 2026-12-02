@@ -314,3 +314,69 @@ def test_domain_ui_exception_shows_sanitized_message():
     assert "private" not in warnings[0][2]
     assert "字段数量错误" in warnings[0][2]
     assert "private" not in result
+
+def test_safe_exception_message_single_argument_output_is_unchanged():
+    """旧式单参调用必须逐字保持改动前的输出。"""
+    assert safe_exception_message(ValidationError("校验失败")) == "校验失败"
+    assert (
+        safe_exception_message(ValueError(r"无法读取 D:\data\x.txt"))
+        == "无法读取 <文件路径>"
+    )
+    generic = "发生未预期错误，详细堆栈已记录到日志。"
+    assert safe_exception_message(RuntimeError("secret")) == generic
+    assert (
+        safe_exception_message(OSError(13, "Permission denied", r"D:\data\x.txt"))
+        == generic
+    )
+
+
+def test_safe_exception_message_context_reveals_real_reason():
+    """带上下文时返回「上下文：原因」，OSError 显示脱敏后的系统原因。"""
+    assert (
+        safe_exception_message(
+            OSError(13, "Permission denied", r"D:\data\x.csv"), "导出失败"
+        )
+        == "导出失败：Permission denied"
+    )
+    assert (
+        safe_exception_message(ValidationError("缺少列 time"), "加载数据文件失败")
+        == "加载数据文件失败：缺少列 time"
+    )
+
+
+def test_credential_values_are_masked_and_keys_kept():
+    """凭据键值对：值被遮罩，键名与分隔符保留。"""
+    raw = (
+        "api_key=abc123 password=hunter2 token=zzz secret=xxx "
+        "access_key=AKIA123 authorization: Bearer eyJhbGciOi "
+        "passwd: hunter2 pwd=54321"
+    )
+    safe = sanitize_sensitive_text(raw)
+
+    for leaked in ("abc123", "hunter2", "zzz", "xxx", "AKIA123",
+                   "eyJhbGciOi", "54321"):
+        assert leaked not in safe
+    for kept in ("api_key=", "password=", "token=", "secret=",
+                 "access_key=", "authorization:", "passwd:", "pwd="):
+        assert kept in safe
+    assert safe.count("***") >= 8
+
+
+def test_credential_masking_covers_three_forms():
+    """key=value、key: value、JSON 双引号三种写法都要遮，且保留引号形式。"""
+    assert sanitize_sensitive_text("token=zzz-123") == "token=***"
+    assert sanitize_sensitive_text("password: hunter2") == "password: ***"
+    assert (
+        sanitize_sensitive_text('{"api_key": "abc123", "secret": "xxx"}')
+        == '{"api_key": "***", "secret": "***"}'
+    )
+    assert (
+        sanitize_sensitive_text('password="quoted value"')
+        == 'password="***"'
+    )
+
+
+def test_credential_masking_does_not_over_mask():
+    """普通句子里的 password 一词、tokenizer 同前缀词、api_key 目录名都不遮。"""
+    plain = "the password policy is long; tokenizer=abc; api_key/2026 is a folder"
+    assert sanitize_sensitive_text(plain) == plain

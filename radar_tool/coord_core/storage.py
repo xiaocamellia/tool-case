@@ -6,6 +6,7 @@ import datetime
 import json
 import os
 import shutil
+import tempfile
 from typing import Optional
 
 from ..errors import ValidationError
@@ -110,12 +111,19 @@ def backup_valid_json(filepath: str) -> Optional[bool]:
     except (OSError, ValueError, TypeError, OverflowError, RecursionError, ValidationError):
         return False
     backup_path = filepath + ".bak"
-    temporary_path = backup_path + ".tmp"
+    directory = os.path.dirname(os.path.abspath(backup_path)) or "."
+    temporary_path = ""
     try:
+        descriptor, temporary_path = tempfile.mkstemp(
+            prefix=f".{os.path.basename(backup_path)}.",
+            suffix=".tmp",
+            dir=directory,
+        )
+        os.close(descriptor)
         shutil.copy2(filepath, temporary_path)
         os.replace(temporary_path, backup_path)
     except OSError as exc:
-        if os.path.exists(temporary_path):
+        if temporary_path and os.path.exists(temporary_path):
             try:
                 os.remove(temporary_path)
             except OSError:
@@ -154,10 +162,30 @@ def save_document(document: LedgerDocument, filepath: str) -> str:
         if status is False:
             quarantine_corrupt_file(filepath)
 
-    temporary_path = filepath + ".tmp"
-    with open(temporary_path, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(text)
-    os.replace(temporary_path, filepath)
+    temporary_path = ""
+    descriptor = None
+    try:
+        descriptor, temporary_path = tempfile.mkstemp(
+            prefix=f".{os.path.basename(filepath)}.",
+            suffix=".tmp",
+            dir=directory,
+        )
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
+            descriptor = None  # 句柄所有权已交给 with 语句
+            handle.write(text)
+        os.replace(temporary_path, filepath)
+    except Exception:
+        if descriptor is not None:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
+        if temporary_path and os.path.exists(temporary_path):
+            try:
+                os.remove(temporary_path)
+            except OSError:
+                pass
+        raise
     logger.info("账本已保存: %s", os.path.basename(filepath))
     return filepath
 

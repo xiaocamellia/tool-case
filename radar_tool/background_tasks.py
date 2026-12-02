@@ -12,6 +12,10 @@ from PyQt5.QtCore import (
     QCoreApplication, QEventLoop, QObject, Qt, QThread, QTimer, pyqtSignal,
 )
 
+from .logger import get_logger
+
+logger = get_logger('background_tasks')
+
 
 _NATIVE_THREADPOOL_LIMITER = None
 
@@ -314,6 +318,11 @@ class TaskRegistry(QObject):
                     try:
                         callback()
                     except Exception as exc:
+                        # 取消回调失败不改变「已请求取消」的结果，但要让排障时能看到是哪次任务、什么异常
+                        logger.warning(
+                            '取消任务回调失败 task=%s: %s',
+                            record.get('name', ''), type(exc).__name__,
+                        )
                         record["error"] = str(exc)
                 self.task_cancel_requested.emit(self._snapshot(record))
             result.append(self._snapshot(record))

@@ -10,7 +10,12 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from radar_tool import exp_recorder, experiment_word_export
+from radar_tool import (
+    calibration_batch_store,
+    exp_recorder,
+    experiment_storage,
+    experiment_word_export,
+)
 from radar_tool.export_safety import (
     APP_VERSION,
     BatchExportError,
@@ -154,3 +159,131 @@ def test_word_export_rejects_absolute_path_outside_managed_images_dir(tmp_path):
             experiment_word_export._safe_image_path(
                 str(outside_image), validate_image=False
             )
+
+
+# ---------------------------------------------------------------------------
+# SEC-C-06：写盘临时文件唯一化（预存 .tmp 不被覆盖、失败无残留、目标不变）
+# ---------------------------------------------------------------------------
+
+
+def _leftover_temps(directory, protected_names):
+    return sorted(
+        name
+        for name in os.listdir(directory)
+        if name.endswith('.tmp') and name not in protected_names
+    )
+
+
+def test_calibration_batch_store_ignores_preexisting_predictable_tmp(tmp_path):
+    path = tmp_path / 'batch_configs.json'
+    decoy = tmp_path / 'batch_configs.json.tmp'
+    decoy.write_text('decoy', encoding='utf-8')
+    backup_decoy = tmp_path / 'batch_configs.json.bak.tmp'
+    backup_decoy.write_text('backup-decoy', encoding='utf-8')
+
+    store = calibration_batch_store.CalibrationBatchStore(str(path))
+    profile = store.list_profiles()[0]
+    profile['name'] = '临时文件安全批次'
+    store.save_profile(profile)
+
+    assert decoy.read_text(encoding='utf-8') == 'decoy'
+    assert backup_decoy.read_text(encoding='utf-8') == 'backup-decoy'
+    assert path.is_file()
+    assert (tmp_path / 'batch_configs.json.bak').is_file()
+    assert _leftover_temps(
+        str(tmp_path),
+        {'batch_configs.json.tmp', 'batch_configs.json.bak.tmp'},
+    ) == []
+
+
+def test_calibration_batch_store_failure_keeps_original_and_cleans_temp(tmp_path):
+    path = tmp_path / 'batch_configs.json'
+    store = calibration_batch_store.CalibrationBatchStore(str(path))
+    original = path.read_bytes()
+    profile = store.list_profiles()[0]
+    profile['name'] = '变更后名称'
+
+    with patch(
+        'radar_tool.calibration_batch_store.json.dump',
+        side_effect=OSError('disk full'),
+    ):
+        with pytest.raises(OSError):
+            store.save_profile(profile)
+
+    assert path.read_bytes() == original
+    assert _leftover_temps(str(tmp_path), {'batch_configs.json.tmp'}) == []
+
+
+def test_experiment_storage_backup_ignores_preexisting_predictable_tmp(tmp_path):
+    path = tmp_path / 'experiments.json'
+    path.write_text('{"schema_version": 1, "projects": {}}', encoding='utf-8')
+    decoy = tmp_path / 'experiments.json.bak.tmp'
+    decoy.write_text('decoy', encoding='utf-8')
+
+    result = experiment_storage._backup_valid_json(
+        str(path), lambda payload: payload
+    )
+
+    assert result is True
+    assert decoy.read_text(encoding='utf-8') == 'decoy'
+    backup = tmp_path / 'experiments.json.bak'
+    assert backup.read_bytes() == path.read_bytes()
+    extra = 'experiments.json.bak.tmp'
+    assert _leftover_temps(str(tmp_path), {extra}) == []
+
+
+def test_experiment_storage_backup_failure_leaves_no_temp(tmp_path):
+    path = tmp_path / 'experiments.json'
+    path.write_text('{"schema_version": 1, "projects": {}}', encoding='utf-8')
+
+    with patch(
+        'radar_tool.experiment_storage.shutil.copy2',
+        side_effect=OSError('locked'),
+    ):
+        with pytest.raises(OSError):
+            experiment_storage._backup_valid_json(
+                str(path), lambda payload: payload
+            )
+
+    assert not (tmp_path / 'experiments.json.bak').exists()
+    assert _leftover_temps(str(tmp_path), set()) == []
+
+
+def test_experiment_save_ignores_preexisting_predictable_tmp(tmp_path):
+    decoy = tmp_path / 'experiments.json.tmp'
+    decoy.write_text('decoy', encoding='utf-8')
+
+    with patch.object(exp_recorder, 'DATA_DIR', str(tmp_path)):
+        panel = exp_recorder.ExpRecorderPanel.__new__(
+            exp_recorder.ExpRecorderPanel
+        )
+        panel.projects = {'project': {'name': 'original'}}
+        ok, error = panel._save_data()
+
+    assert (ok, error) == (True, '')
+    assert decoy.read_text(encoding='utf-8') == 'decoy'
+    assert (tmp_path / 'experiments.json').is_file()
+    assert _leftover_temps(str(tmp_path), {'experiments.json.tmp'}) == []
+
+
+def test_experiment_save_failure_keeps_original_and_cleans_temp(tmp_path):
+    with patch.object(exp_recorder, 'DATA_DIR', str(tmp_path)):
+        panel = exp_recorder.ExpRecorderPanel.__new__(
+            exp_recorder.ExpRecorderPanel
+        )
+        panel.projects = {'project': {'name': 'original'}}
+        assert panel._save_data() == (True, '')
+        target = tmp_path / 'experiments.json'
+        original = target.read_bytes()
+
+        panel.projects = {'project': {'name': 'changed'}}
+        with patch(
+            'radar_tool.exp_recorder.json.dump',
+            side_effect=OSError('disk full'),
+        ):
+            ok, error = panel._save_data()
+
+    assert ok is False
+    assert error
+    assert target.read_bytes() == original
+    assert _leftover_temps(str(tmp_path), {'experiments.json.tmp'}) == []

@@ -8,6 +8,8 @@ import zipfile
 import xml.etree.ElementTree as ET
 from typing import Tuple
 
+from .logger import get_logger
+
 
 MAX_FILE_SIZE = None
 MAX_ROWS = 1_000_000
@@ -25,14 +27,50 @@ class InputResourceError(DataLimitError):
     """Raised when an input exceeds a configured safety limit."""
 
 
+logger = get_logger('radar_tool.input_limits')
+
+#: 配置项 ``limits/max_file_mb`` 的默认值与允许区间（MB）。
+DEFAULT_MAX_FILE_MB = 512
+MAX_FILE_MB_MIN = 1
+MAX_FILE_MB_MAX = 4096
+
+#: 已提示过的越界配置 (原始值, 生效 MB)，避免每次读取都重复写同一条日志。
+_WARNED_MAX_FILE_MB = set()
+
+
+def _clamp_max_file_mb(raw_value):
+    """把配置的 MB 上限夹紧到 [MAX_FILE_MB_MIN, MAX_FILE_MB_MAX]。
+
+    返回 ``(有效 MB, 提示原因或 None)``。0、负数、超大值夹紧到边界；
+    非数字回落默认值，保证 ``ensure_file_size`` 永远不会拿到非正的字节上限。
+    """
+    try:
+        mb = int(raw_value)
+    except (TypeError, ValueError):
+        return DEFAULT_MAX_FILE_MB, f'配置值 {raw_value!r} 不是整数'
+    if mb < MAX_FILE_MB_MIN:
+        return MAX_FILE_MB_MIN, f'配置值 {mb} 小于下限 {MAX_FILE_MB_MIN}'
+    if mb > MAX_FILE_MB_MAX:
+        return MAX_FILE_MB_MAX, f'配置值 {mb} 大于上限 {MAX_FILE_MB_MAX}'
+    return mb, None
+
+
 def _default_max_file_bytes():
-    """G-26: 从 settings_store 读取可配上限，默认 512 MB。"""
+    """G-26: 从 settings_store 读取可配上限，默认 512 MB；越界值夹紧到 1~4096 MB。"""
     try:
         from .settings_store import settings
-        mb = settings.get_int('limits/max_file_mb', 512)
+        raw_mb = settings.get_int('limits/max_file_mb', DEFAULT_MAX_FILE_MB)
+        mb, reason = _clamp_max_file_mb(raw_mb)
+        if reason is not None:
+            key = (str(raw_mb), mb)
+            if key not in _WARNED_MAX_FILE_MB:
+                _WARNED_MAX_FILE_MB.add(key)
+                logger.warning(
+                    'limits/max_file_mb %s，本次按 %d MB 生效', reason, mb
+                )
         return mb * 1024 * 1024
     except Exception:
-        return 512 * 1024 * 1024
+        return DEFAULT_MAX_FILE_MB * 1024 * 1024
 
 
 MAX_FILE_SIZE = None  # None 表示取 _default_max_file_bytes()

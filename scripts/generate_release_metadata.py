@@ -8,6 +8,7 @@ import json
 import os
 import platform
 import re
+import subprocess
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,13 +17,18 @@ from typing import Any, Dict, Iterable, List, Tuple
 
 EXCLUDED_DIRS = {
     ".git",
+    ".agents",              # 本地代理临时目录（空）
+    ".mimocode",            # 本地工具状态
     ".mypy_cache",
     ".pip-cache",
     ".pytest_cache",
+    ".pytest-temp",         # 测试残留（D-01/D-02/D-03 根因）
     ".pytest-temp-functional",
     ".ruff_cache",
     ".venv",
     ".venv-build",
+    ".vscode",              # 编辑器配置
+    ".worktrees",           # 其它工作树副本，含重复源码，不能算进源码摘要
     "__pycache__",
     "artifacts",
     "build",
@@ -60,6 +66,48 @@ def source_digest(root: Path) -> str:
         digest.update(b"\0")
         digest.update(bytes.fromhex(sha256_file(path)))
     return digest.hexdigest()
+
+
+def git_worktree_state(root: Path) -> Dict[str, Any]:
+    """记录工作区相对 HEAD 的状态（只记路径，不读文件内容）。
+
+    脏工作区构建时 ``source_sha256`` 来自文件系统，可能与 ``HEAD`` 不一致；
+    这里把「对应哪个提交、哪些文件未提交」写进 manifest，让产物能自证。
+    非 git 仓库（例如测试用最小根目录）返回 ``checked=False``，不阻断生成。
+    """
+    def run(*args: str):
+        return subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+
+    try:
+        head = run("rev-parse", "HEAD")
+        if head.returncode != 0:
+            return {"checked": False, "head": None, "dirty": None,
+                    "dirty_files": []}
+        status = run("status", "--porcelain", "--untracked-files=normal")
+    except (OSError, subprocess.SubprocessError):
+        return {"checked": False, "head": None, "dirty": None,
+                "dirty_files": []}
+    if status.returncode != 0:
+        return {"checked": False, "head": None, "dirty": None,
+                "dirty_files": []}
+    dirty_files = sorted(
+        line[3:].strip().strip('"')
+        for line in status.stdout.splitlines()
+        if line.strip()
+    )
+    return {
+        "checked": True,
+        "head": head.stdout.strip(),
+        "dirty": bool(dirty_files),
+        "dirty_files": dirty_files,
+    }
 
 
 def parse_lock(path: Path) -> List[Tuple[str, str]]:
@@ -213,6 +261,7 @@ def main() -> int:
                 "architecture": platform.architecture()[0],
             },
             "platform": platform.platform(),
+            "worktree": git_worktree_state(root),
         },
         "artifacts": release_files(release_dir, "build-manifest.json"),
     }

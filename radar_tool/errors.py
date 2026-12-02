@@ -59,10 +59,62 @@ _DATA_SEQUENCE = re.compile(
     r"(?:[eE][-+]?\d+)?){4,}"
 )
 
+# 凭据键值遮罩：键名保留，值替换为 ***，分隔符与引号形式保留。
+_CREDENTIAL_MASK = "***"
+_CREDENTIAL_KEYS = (
+    r"(?:password|passwd|pwd|token|api[_-]?key|apikey|secret|"
+    r"access[_-]?key|authorization)"
+)
+_CREDENTIAL_BOUNDARY = (
+    r"(?<![A-Za-z0-9_])" + _CREDENTIAL_KEYS + r"(?![A-Za-z0-9_])"
+)
+_CREDENTIAL_JSON = re.compile(
+    r'(?i)(?P<key>"' + _CREDENTIAL_KEYS + r'")'
+    r'(?P<sep>\s*:\s*)'
+    r'(?P<val>"(?:[^"\\]|\\.)*")'
+)
+_CREDENTIAL_QUOTED = re.compile(
+    r"(?i)(?P<key>" + _CREDENTIAL_BOUNDARY + r")"
+    r"(?P<sep>\s*[:=]\s*)"
+    r"(?P<q>[\"'])"
+    r"(?P<val>.*?)"
+    r"(?P=q)"
+)
+_CREDENTIAL_AUTHORIZATION = re.compile(
+    r"(?i)(?P<key>(?<![A-Za-z0-9_])authorization(?![A-Za-z0-9_]))"
+    r"(?P<sep>\s*[:=]\s*)"
+    r"(?P<val>(?![\"'])\S+(?:\s+\S+)?)"
+)
+_CREDENTIAL_BARE = re.compile(
+    r"(?i)(?P<key>" + _CREDENTIAL_BOUNDARY + r")"
+    r"(?P<sep>\s*[:=]\s*)"
+    r"(?P<val>[^\s,;&)\]}'\"]+)"
+)
+
+
+def _mask_credential_json(match) -> str:
+    return match.group("key") + match.group("sep") + '"' + _CREDENTIAL_MASK + '"'
+
+
+def _mask_credential_quoted(match) -> str:
+    quote = match.group("q")
+    return (
+        match.group("key") + match.group("sep")
+        + quote + _CREDENTIAL_MASK + quote
+    )
+
+
+def _mask_credential_bare(match) -> str:
+    return match.group("key") + match.group("sep") + _CREDENTIAL_MASK
+
 
 def sanitize_sensitive_text(value, max_length: int = 800) -> str:
-    """隐藏绝对路径、文件 URL 和较长的原始数值序列。"""
+    """隐藏绝对路径、文件 URL、凭据键值（值）和较长的原始数值序列。"""
     text = str(value)
+    text = _CREDENTIAL_JSON.sub(_mask_credential_json, text)
+    text = _CREDENTIAL_QUOTED.sub(_mask_credential_quoted, text)
+    text = _CREDENTIAL_AUTHORIZATION.sub(_mask_credential_bare, text)
+    text = _CREDENTIAL_BARE.sub(_mask_credential_bare, text)
     text = _FILE_URL.sub("<文件路径>", text)
     text = _WINDOWS_FILE_PATH.sub("<文件路径>", text)
     text = _WINDOWS_PATH.sub("<文件路径>", text)
@@ -74,11 +126,24 @@ def sanitize_sensitive_text(value, max_length: int = 800) -> str:
     return text
 
 
-def safe_exception_message(exc: BaseException) -> str:
-    """返回可安全显示的异常文本；未知异常不透传原始内容。"""
+def safe_exception_message(
+    exc: BaseException, context: Optional[str] = None
+) -> str:
+    """返回可安全显示的异常文本；未知异常不透传原始内容。
+
+    ``context`` 为可选的用户可读动作名。传入时返回「上下文：原因」，并允许
+    ``OSError`` 在带上下文时显示脱敏后的系统原因；不传时输出与旧版逐字一致
+    （旧调用方全部只传一个参数，行为不变）。
+    """
     if isinstance(exc, (AppError, ValueError)):
-        return sanitize_sensitive_text(str(exc))
-    return "发生未预期错误，详细堆栈已记录到日志。"
+        message = sanitize_sensitive_text(str(exc))
+    elif context and isinstance(exc, OSError) and exc.strerror:
+        message = sanitize_sensitive_text(exc.strerror)
+    else:
+        message = "发生未预期错误，详细堆栈已记录到日志。"
+    if context:
+        return "%s：%s" % (context, message)
+    return message
 
 
 def safe_traceback(exc: BaseException) -> str:

@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 from typing import Optional, Sequence
 
@@ -193,6 +194,32 @@ _COMMANDS = {
 }
 
 
+def _log_cli_failure(command: str, exc: BaseException) -> None:
+    """把命令行失败额外写入日志文件，不改变 stdout/stderr 与退出码。
+
+    只写文件 handler：控制台 handler 会把同一条记录再打到 stderr，
+    违反「日志内容不得打到 stdout/stderr」的约束。
+    """
+    try:
+        from .errors import sanitize_sensitive_text
+        from .logger import get_logger
+
+        logger = get_logger('coord_ledger_cli')
+        reason = sanitize_sensitive_text(
+            getattr(exc, 'user_message', None) or str(exc)
+        )
+        message = 'CLI 子命令失败 command=%s error=%s' % (command, reason)
+        record = logging.LogRecord(
+            logger.name, logging.ERROR, __file__, 0, message, None, None
+        )
+        for handler in logging.getLogger('radar_tool').handlers:
+            if isinstance(handler, logging.FileHandler):
+                handler.handle(record)
+    except Exception:
+        # 日志失败不得影响 CLI 原有输出与退出码
+        return
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -203,6 +230,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return _COMMANDS[args.command](ledger, args)
     except (AppError, OSError, ValueError) as exc:
         message = getattr(exc, "user_message", None) or str(exc)
+        _log_cli_failure(getattr(args, "command", "") or "", exc)
         print(f"错误: {message}", file=sys.stderr)
         return 2
 

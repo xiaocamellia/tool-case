@@ -51,6 +51,7 @@ from .coord_core.schema import Frame, TransformRecord
 from .errors import AppError, ValidationError
 from .error_ui import handle_ui_exception
 from .logger import get_logger
+from .runtime_paths import is_frozen
 from .ui_theme import style_primary_button, style_warning_button
 
 logger = get_logger("coord_ledger_panel")
@@ -721,7 +722,11 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
             if parent_layout is not None:
                 parent_layout.insertWidget(0, banner)
             self._sample_banner = banner
-        except Exception:
+        except Exception as exc:
+            # 示例横幅是提示手段，失败不影响账本加载，但用户会看不到提示
+            logger.warning(
+                '创建示例账本提示横幅失败：%s', type(exc).__name__
+            )
             pass
 
     def _clear_and_start(self):
@@ -1201,6 +1206,8 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
         try:
             self.status_label.setText(self.ledger.health_summary())
         except Exception as exc:
+            # 状态栏会显示「健康度计算失败」，但错误类型只有日志能留下，便于排障
+            logger.warning('账本健康度计算失败：%s', type(exc).__name__)
             self.status_label.setText(f"健康度计算失败：{exc}")
 
     def _set_status(self, text: str) -> None:
@@ -1362,7 +1369,11 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
             for frame in self.ledger.frames():
                 try:
                     path = graph.resolve(source_frame, frame.id)
-                except Exception:
+                except Exception as exc:
+                    # 不连通的坐标系本来就没有确定位置，跳过其矢量属预期分支
+                    logger.debug(
+                        '坐标系不连通，跳过该系矢量：%s', type(exc).__name__
+                    )
                     continue        # 不连通的系没有确定位置，跳过其矢量
                 from .coord_core.transforms import split_transform
 
@@ -1519,10 +1530,16 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
                     f"PyVista 视口创建失败（{type(exc).__name__}: {reason}），已降级 matplotlib 静态图"
                 )
         else:
-            self.three_d_hint.setText(
-                "PyVista 未安装（当前 Python 缺少 pyvista / pyvistaqt），已降级 matplotlib 静态图；"
-                "安装：pip install pyvista pyvistaqt"
-            )
+            if is_frozen():
+                self.three_d_hint.setText(
+                    "当前版本未包含 3D 交互组件，已用静态 3D 图代替。"
+                    "如需交互 3D，请使用源码版本或联系维护者。"
+                )
+            else:
+                self.three_d_hint.setText(
+                    "当前源码环境缺少 PyVista / PyVistaQt，已用静态 3D 图代替。"
+                    "如需交互 3D，请在开发环境运行：pip install pyvista pyvistaqt"
+                )
 
         try:
             self._3d_matplotlib = coord_3d.Matplotlib3DCanvas(self.three_d_tab)
@@ -1569,11 +1586,17 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
             try:
                 path = graph.resolve(root_id, frame.id)
                 poses[frame.id] = path.matrix
-            except Exception:
+            except Exception as exc:
+                # 主方向解析失败时尝试反向；debug 记录降级原因（3D 场景刷新较频繁，避免刷日志）
+                logger.debug('按根方向解析变换失败，尝试反向：%s', type(exc).__name__)
                 try:
                     poses[frame.id] = invert_transform(graph.resolve(frame.id, root_id).matrix)
-                except Exception:
+                except Exception as reverse_exc:
                     # 该系与主图不连通（如变换被删），几何位置无法确定，跳过显示
+                    logger.debug(
+                        '坐标系 %s 与主图不连通，3D 中跳过：%s',
+                        frame.id, type(reverse_exc).__name__,
+                    )
                     self._3d_unreachable.append(frame.id)
         labels = {frame.id: frame.name or frame.id for frame in self.ledger.frames()}
         self._3d_view.set_frames(poses, labels)

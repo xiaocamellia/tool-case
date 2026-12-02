@@ -13,15 +13,18 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import asdict, dataclass, field
 from typing import Iterable
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
+    QAbstractButton,
     QAbstractItemView,
     QAbstractScrollArea,
     QAbstractSpinBox,
     QComboBox,
+    QGroupBox,
     QLabel,
     QLineEdit,
     QMenu,
@@ -482,6 +485,99 @@ def _check_control_heights(page, report, size):
         ))
 
 
+def _text_clip_enabled() -> bool:
+    """A13 仅在 Windows 平台启用。
+
+    offscreen 环境缺字体目录，字体度量失真（实测字宽 13px vs windows 7px，
+    会产生 3 error / 13 warn 的误报，见缺陷基线文档），因此直接跳过。
+    """
+    return os.environ.get("QT_QPA_PLATFORM", "").strip().lower() == "windows"
+
+
+def _check_text_clip(page, report, size):
+    """A13 文字裁切（warn 级，不阻断 CI）。
+
+    一期启用两种情形（口径见 A13 规格文档）：
+    - A13-a 高度不足：QLabel 换行按 ``heightForWidth``、不换行按
+      ``fontMetrics().height()``；QAbstractButton 按行高。
+    - A13-b 宽度不足：QLabel（不换行、不含 ``\\n``、不以 ``…`` 结尾、
+      类名不含 ``Elided``）；QGroupBox 标题。
+    同一控件最多报一条（先判高度，命中即跳过宽度），避免重复计数。
+
+    A13-c（被同级/父级控件遮挡）**一期不启用**：与 A05（兄弟控件矩形
+    相交，error）高度重叠；本次实测 12 页 × 2 档 0 命中，没有真实样本
+    可校准；唯一真问题 ``emptyHint`` 与其下方按钮并不相交（该页 A05=0），
+    说明「被压住」的实际机制是自身高度不够，A13-a 已覆盖。若二期要做
+    「文字被覆盖」，建议单开规则并先找真实样本。
+    """
+    if not _text_clip_enabled():
+        return
+    for widget in page.findChildren(QWidget):
+        try:
+            if not _is_visible(widget) or _is_internal(widget):
+                continue
+            cls = _cls(widget)
+            metrics = widget.fontMetrics()
+            if isinstance(widget, QLabel):
+                text = (widget.text() or "").strip()
+                if not text:
+                    continue
+                if widget.wordWrap() and widget.hasHeightForWidth():
+                    need_h = widget.heightForWidth(widget.width())
+                else:
+                    need_h = metrics.height()
+                height = widget.height()
+                if need_h > height + LABEL_CLIP_TOLERANCE:
+                    report.violations.append(Violation(
+                        "A13", "warn", report.page, size, _desc(widget),
+                        f"高 {height}px < 文字需 {need_h}px",
+                        _rect(widget),
+                        "度量：heightForWidth / fontMetrics",
+                    ))
+                    continue
+                if widget.wordWrap():
+                    continue
+                if "\n" in text or text.endswith("…") or "Elided" in cls:
+                    continue
+                need_w = metrics.horizontalAdvance(text)
+                avail_w = widget.contentsRect().width()
+                if need_w > avail_w + LABEL_CLIP_TOLERANCE:
+                    report.violations.append(Violation(
+                        "A13", "warn", report.page, size, _desc(widget),
+                        f"可用宽 {avail_w}px < 文字宽 {need_w}px",
+                        _rect(widget),
+                        "度量：fontMetrics.horizontalAdvance",
+                    ))
+            elif isinstance(widget, QAbstractButton):
+                text = (widget.text() or "").strip()
+                if not text:
+                    continue
+                need_h = metrics.height()
+                height = widget.height()
+                if need_h > height + LABEL_CLIP_TOLERANCE:
+                    report.violations.append(Violation(
+                        "A13", "warn", report.page, size, _desc(widget),
+                        f"高 {height}px < 文字需 {need_h}px",
+                        _rect(widget),
+                        "度量：fontMetrics",
+                    ))
+            elif isinstance(widget, QGroupBox):
+                title = (widget.title() or "").strip()
+                if not title or "\n" in title or title.endswith("…"):
+                    continue
+                need_w = metrics.horizontalAdvance(title)
+                avail_w = widget.width() - 2
+                if need_w > avail_w + LABEL_CLIP_TOLERANCE:
+                    report.violations.append(Violation(
+                        "A13", "warn", report.page, size, _desc(widget),
+                        f"可用宽 {avail_w}px < 标题宽 {need_w}px",
+                        _rect(widget),
+                        "度量：fontMetrics.horizontalAdvance",
+                    ))
+        except RuntimeError:
+            continue
+
+
 def _rect(widget: QWidget) -> tuple:
     try:
         geo = widget.geometry()
@@ -508,6 +604,7 @@ def audit_page(page: QWidget, *, page_name: str, size_label: str,
     _check_duplicate_title(page, report, size_label)
     _check_duplicate_status(page, report, size_label)
     _check_control_heights(page, report, size_label)
+    _check_text_clip(page, report, size_label)
     if not include_warnings:
         report.violations = [v for v in report.violations if v.level == "error"]
     return report

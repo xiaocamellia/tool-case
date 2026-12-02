@@ -355,3 +355,105 @@ def test_legacy_record_export_has_navigable_levels():
     assert any(s == 'Report_H3' and '校准' in t for s, t in styles_used)
     assert any(s == 'Report_H2' and '结论与问题' in t for s, t in styles_used)
     panel.close()
+
+
+# ---------------------------------------------------------------------------
+# SEC-C-06：写盘临时文件唯一化（预存 .tmp 不被覆盖、失败无残留、字节格式不变）
+# ---------------------------------------------------------------------------
+
+
+def _temp_safety_template(template_id='tpl_temp_safety'):
+    return {
+        'id': template_id,
+        'name': '临时文件安全模板',
+        'type': 'custom',
+        'category': '自定义',
+        'description': '',
+        'version': 1,
+        'builtin': False,
+        'status': 'active',
+        'meta_fields': [],
+        'sections': [{
+            'id': 's1',
+            'title': '一、概要',
+            'kind': 'report',
+            'items': [{
+                'id': 'i1',
+                'label': '备注',
+                'type': 'text',
+                'multiline': True,
+                'time': {'mode': 'manual', 'label': 't', 'value': None, 'source': None},
+            }],
+        }],
+        'time_policy': {'start': 'manual', 'end': 'manual'},
+    }
+
+
+def _leftover_temps(directory, protected_name):
+    return sorted(
+        name
+        for name in os.listdir(directory)
+        if name.endswith('.tmp') and name != protected_name
+    )
+
+
+def test_save_templates_ignores_preexisting_predictable_tmp():
+    data_dir = _tmp_dir()
+    path = tpl.templates_filepath(data_dir)
+    decoy = path + '.tmp'
+    with open(decoy, 'w', encoding='utf-8') as handle:
+        handle.write('decoy')
+
+    ok, err = tpl.save_templates(
+        {'tpl_temp_safety': _temp_safety_template()}, data_dir=data_dir
+    )
+
+    assert ok, err
+    with open(decoy, encoding='utf-8') as handle:
+        assert handle.read() == 'decoy'
+    with open(path, encoding='utf-8') as handle:
+        payload = json.load(handle)
+    assert payload['templates']['tpl_temp_safety']['name'] == '临时文件安全模板'
+    assert _leftover_temps(data_dir, 'templates.json.tmp') == []
+
+
+def test_save_templates_failure_keeps_target_and_cleans_temp(monkeypatch):
+    data_dir = _tmp_dir()
+    ok, err = tpl.save_templates(
+        {'tpl_temp_safety': _temp_safety_template()}, data_dir=data_dir
+    )
+    assert ok, err
+    path = tpl.templates_filepath(data_dir)
+    with open(path, 'rb') as handle:
+        original = handle.read()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError('disk full')
+
+    monkeypatch.setattr(tpl.json, 'dump', boom)
+    ok, err = tpl.save_templates(
+        {'tpl_temp_safety': _temp_safety_template()}, data_dir=data_dir
+    )
+
+    assert ok is False
+    assert 'disk full' in err
+    with open(path, 'rb') as handle:
+        assert handle.read() == original
+    assert _leftover_temps(data_dir, 'templates.json.tmp') == []
+
+
+def test_save_templates_bytes_match_documented_format():
+    data_dir = _tmp_dir()
+    templates = {'tpl_temp_safety': _temp_safety_template()}
+    ok, err = tpl.save_templates(templates, data_dir=data_dir)
+    assert ok, err
+
+    with open(tpl.templates_filepath(data_dir), encoding='utf-8') as handle:
+        raw = handle.read()
+    payload = json.loads(raw)
+    # 落盘格式契约：ensure_ascii=False + indent=2 + 无尾部换行，键序与内容不变
+    assert raw == json.dumps(payload, ensure_ascii=False, indent=2)
+    assert '临时文件安全模板' in raw
+    assert not raw.endswith('\n')
+    assert payload['schema_version'] == tpl.TEMPLATES_SCHEMA_VERSION
+    assert payload['templates']['tpl_temp_safety']['id'] == 'tpl_temp_safety'

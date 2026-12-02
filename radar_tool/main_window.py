@@ -599,7 +599,12 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
                 try:
                     if check():
                         dirty.append(self._tab_names[i])
-                except Exception:
+                except Exception as exc:
+                    # 单个页签自检失败不应挡住「是否有未保存修改」的整体判定
+                    logger.warning(
+                        '检查页签「%s」未保存状态失败：%s',
+                        self._tab_names[i], type(exc).__name__,
+                    )
                     pass
         return dirty
 
@@ -615,7 +620,12 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
                     if check():
                         if not save():
                             return False
-                except Exception:
+                except Exception as exc:
+                    # 保存失败会中止退出流程；必须留下是哪一页、什么异常，否则「为什么关不掉」无从查
+                    logger.warning(
+                        '保存页签「%s」失败，已中止全部保存：%s',
+                        self._tab_names[i], type(exc).__name__,
+                    )
                     return False
         return True
 
@@ -626,5 +636,7 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
         for handler in logging.getLogger('radar_tool').handlers:
             try:
                 handler.flush()
-            except Exception:
+            except Exception as exc:
+                # 刷新失败只能放弃该 handler，不能让退出流程抛异常
+                logger.warning('退出前刷新日志 handler 失败：%s', type(exc).__name__)
                 pass

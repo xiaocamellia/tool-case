@@ -17,6 +17,7 @@ frame order and the byte layout identical.
 from __future__ import annotations
 
 import os
+import tempfile
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -136,13 +137,70 @@ def column_file_path(txt_path: str) -> str:
     return txt_path.replace(".txt", "") + "列名.txt"
 
 
-def write_column_file(path: str, names: Sequence[str]) -> None:
-    """Write ``年--1 ... 秒--6`` plus the exported field names."""
+def _column_file_bytes(names: Sequence[str]) -> bytes:
     lines = ["%s--%d" % (name, index + 1) for index, name in enumerate(COLUMN_HEADER)]
     for offset, name in enumerate(names):
         lines.append("%s--%d" % (name, len(COLUMN_HEADER) + offset + 1))
+    return NEWLINE.join(lines).encode(ENCODING) + NEWLINE.encode(ENCODING)
+
+
+def write_column_file(path: str, names: Sequence[str]) -> None:
+    """Write ``年--1 ... 秒--6`` plus the exported field names."""
     with open(path, "wb") as handle:
-        handle.write(NEWLINE.join(lines).encode(ENCODING) + NEWLINE.encode(ENCODING))
+        handle.write(_column_file_bytes(names))
+
+
+def _make_temp_target(target_path: str) -> str:
+    """Create a unique sibling temp file so targets can be published atomically."""
+    directory = os.path.dirname(os.path.abspath(target_path)) or "."
+    descriptor, temp_path = tempfile.mkstemp(
+        prefix=".%s." % os.path.basename(target_path),
+        suffix=".tmp",
+        dir=directory,
+    )
+    os.close(descriptor)
+    return temp_path
+
+
+def _unlink_quietly(path: Optional[str]) -> None:
+    if not path:
+        return
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def _publish_outputs(pairs: Sequence[tuple[str, str]]) -> None:
+    """Replace every target only after all temp files are complete.
+
+    Existing targets are moved aside first so that a failing replacement
+    restores the previous bytes instead of leaving a half-published pair.
+    """
+    backups: list[tuple[str, str]] = []
+    published: list[str] = []
+    try:
+        for _temp_path, target_path in pairs:
+            if os.path.exists(target_path):
+                backup_path = _make_temp_target(target_path)
+                os.unlink(backup_path)
+                os.replace(target_path, backup_path)
+                backups.append((target_path, backup_path))
+        for temp_path, target_path in pairs:
+            os.replace(temp_path, target_path)
+            published.append(target_path)
+    except OSError:
+        for target_path in reversed(published):
+            _unlink_quietly(target_path)
+        for target_path, backup_path in reversed(backups):
+            try:
+                os.replace(backup_path, target_path)
+            except OSError:
+                pass
+        raise
+    else:
+        for _target_path, backup_path in backups:
+            _unlink_quietly(backup_path)
 
 
 def _progress_text(processed: int, total: int) -> str:
@@ -185,13 +243,20 @@ def export_dat(
     names = [specs[index].name for index in indices]
 
     column_path = column_file_path(request.txt_path)
-    write_column_file(column_path, names)
-
-    if progress is not None:
-        progress("开始加载文件...")
-
     frame_length = dataset.frame_length
-    size = os.path.getsize(request.dat_path)
+    try:
+        size = os.path.getsize(request.dat_path)
+        with open(request.dat_path, "rb"):
+            pass
+    except OSError as error:
+        raise ExportError("导出失败：%s" % (error,)) from error
+    if size == 0:
+        raise ExportError("dat源文件为空（0 字节），无可导出的帧")
+    if size < frame_length:
+        raise ExportError(
+            "dat 文件不足一帧（%d 字节 < 单帧 %d 字节），无法导出"
+            % (size, frame_length)
+        )
     # The original reads whole frames and, when the last read cannot be filled,
     # warns about the trailing bytes and drops them (spec §1.2).
     full_frames, residual_bytes = divmod(size, frame_length)
@@ -214,6 +279,9 @@ def export_dat(
         column_count=len(indices),
     )
 
+    if progress is not None:
+        progress("开始加载文件...")
+
     started = time.perf_counter()
     buffer: list[str] = []
     buffer_chars = 0
@@ -226,8 +294,13 @@ def export_dat(
             buffer = []
             buffer_chars = 0
 
+    txt_temp = None
+    column_temp = None
     try:
-        with open(request.dat_path, "rb") as source, open(request.txt_path, "wb") as sink:
+        txt_temp = _make_temp_target(request.txt_path)
+        column_temp = _make_temp_target(column_path)
+        write_column_file(column_temp, names)
+        with open(request.dat_path, "rb") as source, open(txt_temp, "wb") as sink:
             index = 0
             while index < total_frames:
                 if cancel is not None and cancel():
@@ -303,16 +376,24 @@ def export_dat(
                     result.warnings.append(message)
                     if progress is not None:
                         progress(message)
+        _publish_outputs(
+            ((column_temp, column_path), (txt_temp, request.txt_path))
+        )
+        txt_temp = None
+        column_temp = None
+    except ExportCancelled:
+        result.cancelled = True
+        result.elapsed_ms = int((time.perf_counter() - started) * 1000)
+        raise
     except OSError as error:
         raise ExportError("导出失败：%s" % (error,)) from error
     except ValueError as error:
         raise ExportError(
             "第 %d 帧时间戳非法：%s" % (result.processed_frames, error)
         ) from error
-    except ExportCancelled:
-        result.cancelled = True
-        result.elapsed_ms = int((time.perf_counter() - started) * 1000)
-        raise
+    finally:
+        _unlink_quietly(txt_temp)
+        _unlink_quietly(column_temp)
 
     result.elapsed_ms = int((time.perf_counter() - started) * 1000)
     return result

@@ -20,6 +20,9 @@ from .app_config import (
     UI_RC_PARAMS,
     get_style_params,
 )
+from .logger import get_logger
+
+logger = get_logger('plotting')
 
 # 图片尺寸预设（宽、高，单位英寸）
 FIG_SIZE_PRESETS = {
@@ -89,6 +92,7 @@ def savefig_paper(figure, filepath, dpi=None, **kwargs):
         figure.savefig(filepath, **kwargs)
 
 
+# 兜底色（仅在 rc 为 'auto'/None 时生效）：墨色打印兜底，不进 UI 令牌体系
 def _safe_color(value, fallback='#1A1A1A'):
     """rc 中 color 可能为 'auto'，不能直接喂给 set_* color=。"""
     if value is None or (isinstance(value, str) and value == 'auto'):
@@ -110,6 +114,7 @@ def restyle_axes_from_rc(ax):
             title,
             fontsize=rp['axes.titlesize'],
             fontweight=rp.get('axes.titleweight', 'normal'),
+            # 兜底色 #111111：rc 缺省时的标题墨色（打印/论文观感），不进 UI 令牌
             color=_safe_color(rp.get('axes.titlecolor', rp['text.color']),
                               _safe_color(rp['text.color'], '#111111')),
         )
@@ -135,6 +140,7 @@ def restyle_axes_from_rc(ax):
             continue
         spine.set_visible(bool(rp.get(f'axes.spines.{side}', side not in ('top', 'right'))))
         if spine.get_visible():
+            # 兜底色 #3A3A3A：rc 的 axes.edgecolor 为 'auto' 时的轴线灰，不进 UI 令牌
             spine.set_color(_safe_color(rp['axes.edgecolor'], '#3A3A3A'))
             spine.set_linewidth(rp['axes.linewidth'])
     legend = ax.get_legend()
@@ -144,6 +150,7 @@ def restyle_axes_from_rc(ax):
         if rp['legend.frameon']:
             frame = legend.get_frame()
             frame.set_facecolor(_safe_color(rp['legend.facecolor'], 'white'))
+            # 兜底色 #CCCCCC：rc 图例边框为 'auto' 时的打印浅灰，不进 UI 令牌
             frame.set_edgecolor(_safe_color(rp['legend.edgecolor'], '#CCCCCC'))
             frame.set_alpha(float(rp['legend.framealpha']))
     for line in ax.lines:
@@ -155,6 +162,7 @@ def restyle_axes_from_rc(ax):
             True,
             linestyle=rp['grid.linestyle'],
             alpha=rp['grid.alpha'],
+            # 兜底色 #C2C2C2：rc 的 grid.color 为 'auto' 时的网格浅灰，不进 UI 令牌
             color=_safe_color(rp['grid.color'], '#C2C2C2'),
             linewidth=rp['grid.linewidth'],
         )
@@ -167,7 +175,9 @@ def restyle_figure_from_rc(figure):
         # colorbar 等非数据轴可能没有 title 语义，仍安全
         try:
             restyle_axes_from_rc(ax)
-        except Exception:
+        except Exception as exc:
+            # 单个 axes 刷新失败属可容忍降级（colorbar/非标准轴），不中断导出
+            logger.debug('刷新 axes 样式失败，已跳过该轴：%s', type(exc).__name__)
             continue
     return figure
 
@@ -442,7 +452,11 @@ class PlotLinker:
                 try:
                     ax.callbacks.disconnect(cx)
                     ax.callbacks.disconnect(cy)
-                except Exception:
+                except Exception as exc:
+                    # 断开回调是销毁期尽力而为的清理，失败不影响后续流程
+                    logger.debug(
+                        '断开坐标轴回调失败，已忽略：%s', type(exc).__name__
+                    )
                     pass
 
             self._callbacks[key] = _disconnect
@@ -457,7 +471,11 @@ class PlotLinker:
         for disconnect in list(self._callbacks.values()):
             try:
                 disconnect()
-            except Exception:
+            except Exception as exc:
+                # 批量解绑同属销毁期清理，单条失败不应阻断其余回调
+                logger.debug(
+                    '批量断开绘图回调失败，已忽略：%s', type(exc).__name__
+                )
                 pass
         self._callbacks.clear()
 

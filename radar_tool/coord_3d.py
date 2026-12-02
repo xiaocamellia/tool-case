@@ -33,7 +33,9 @@ def pyvista_available() -> bool:
         import pyvista  # noqa: F401
         import pyvistaqt  # noqa: F401
         return True
-    except Exception:
+    except Exception as exc:
+        # 预期分支：打包/精简环境可能没有 PyVista，回退 2D；记 debug 便于确认「为什么是 2D」
+        logger.debug('PyVista 不可用，回退 2D 渲染：%s', type(exc).__name__)
         return False
 
 
@@ -71,7 +73,9 @@ def matplotlib_cjk_fontproperties():
         ):
             try:
                 font_manager.findfont(candidate, fallback_to_default=False)
-            except Exception:
+            except Exception as exc:
+                # 逐个探测候选字体，找不到就走下一个，属预期控制流
+                logger.debug('候选字体不可用，继续下一个：%s', type(exc).__name__)
                 continue
             family = candidate
             break
@@ -210,7 +214,9 @@ class Coord3DView:
         axes.tick_params(colors=TICK_COLOR, labelsize=7)
         try:
             axes.set_box_aspect((1, 1, 1))
-        except Exception:
+        except Exception as exc:
+            # 老版本 matplotlib 无 set_box_aspect，属版本能力探测
+            logger.debug('set_box_aspect 不可用，忽略：%s', type(exc).__name__)
             pass
         axes.view_init(elev=18, azim=-58)
         axes.grid(False)
@@ -241,7 +247,9 @@ class Coord3DView:
         if not first_frame:
             try:
                 camera = plotter.camera_position
-            except Exception:
+            except Exception as exc:
+                # 预期分支：首次渲染或相机尚未初始化；debug 留痕，视角回退到默认
+                logger.debug('读取 3D 相机位置失败，跳过视角继承：%s', type(exc).__name__)
                 camera = None
 
         plotter.clear()
@@ -309,7 +317,9 @@ class Coord3DView:
         if camera is not None and not first_frame:
             try:
                 plotter.camera_position = camera
-            except Exception:
+            except Exception as exc:
+                # 相机状态失效时不阻断渲染，改为等轴视角；debug 记录降级原因
+                logger.debug('恢复 3D 相机失败，改为等轴视角：%s', type(exc).__name__)
                 plotter.view_isometric()
                 plotter.reset_camera()
         else:

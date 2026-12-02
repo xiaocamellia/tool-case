@@ -86,6 +86,8 @@ class CompareDataLoadWorker(QObject):
             if self._cancel_event.is_set():
                 self.cancelled.emit(f'{label}加载已取消')
             else:
+                # 后台线程把异常转成 failed 信号交给 UI；这里补一条日志，避免只弹窗不留痕
+                logger.warning('对比数据加载失败：%s', type(exc).__name__)
                 self.failed.emit(safe_exception_message(exc))
 
 
@@ -171,7 +173,9 @@ class CompareDataMixin:
                         f'已按差值量级推断（中位差值 {median_diff:.4g}）'
                     )
                     self._lbl_time_unit_hint.show()
-        except Exception:
+        except Exception as exc:
+            # 时间单位推断仅为提示性猜测，失败不阻断比较流程
+            logger.debug('推断时间单位提示失败，已忽略：%s', type(exc).__name__)
             pass
 
     def _on_time_unit_changed(self):

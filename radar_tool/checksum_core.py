@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 from dataclasses import asdict, dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -760,19 +761,25 @@ class ChecksumPresetStore:
             "schema": PRESET_SCHEMA_VERSION,
             "presets": [item.to_dict() for item in presets],
         }
-        temp_path = f"{self.filepath}.tmp"
+        temp_path = ""
         try:
-            with open(temp_path, "w", encoding="utf-8") as handle:
+            descriptor, temp_path = tempfile.mkstemp(
+                prefix=f".{os.path.basename(self.filepath)}.",
+                suffix=".tmp",
+                dir=directory,
+            )
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
                 json.dump(payload, handle, ensure_ascii=False, indent=2)
                 handle.write("\n")
             os.replace(temp_path, self.filepath)
         except OSError as exc:
-            try:
-                if os.path.exists(temp_path):
-                    os.remove(temp_path)
-            except OSError:
-                pass
             raise ExportError(f"校验方案保存失败：{exc}") from exc
+        finally:
+            if temp_path and os.path.exists(temp_path):
+                try:
+                    os.remove(temp_path)
+                except OSError:
+                    pass
 
     def upsert(self, preset: ChecksumPreset) -> List[ChecksumPreset]:
         presets = self.load_all()

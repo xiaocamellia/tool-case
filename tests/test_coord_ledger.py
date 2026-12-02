@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 
@@ -12,6 +13,7 @@ from radar_tool.coord_core import (
     Ledger,
     SCHEMA_VERSION,
     make_sample_document,
+    storage,
 )
 from radar_tool.coord_core import codegen as codegen_module
 from radar_tool.coord_core import conventions as conv
@@ -481,6 +483,83 @@ def test_storage_quarantine_corrupt(tmp_path):
     assert leftovers
 
 
+# ---------------------------------------------------------------------------
+# SEC-C-06 补：账本写盘临时文件唯一化（DECOY 不被覆盖、失败无残留、字节一致）
+# ---------------------------------------------------------------------------
+
+
+def _all_tmp_names(directory):
+    return sorted(name for name in os.listdir(directory) if name.endswith(".tmp"))
+
+
+def test_storage_save_ignores_preexisting_predictable_tmp(tmp_path):
+    filepath = str(tmp_path / "ledger_decoy.json")
+    tmp_decoy = tmp_path / "ledger_decoy.json.tmp"
+    bak_decoy = tmp_path / "ledger_decoy.json.bak.tmp"
+    tmp_decoy.write_text("DECOY-TMP", encoding="utf-8")
+    bak_decoy.write_text("DECOY-BAK", encoding="utf-8")
+
+    storage.save_document(Ledger.blank().document, filepath)
+
+    assert tmp_decoy.read_text(encoding="utf-8") == "DECOY-TMP"
+    assert bak_decoy.read_text(encoding="utf-8") == "DECOY-BAK"
+    assert _all_tmp_names(tmp_path) == sorted(
+        ["ledger_decoy.json.tmp", "ledger_decoy.json.bak.tmp"]
+    )
+
+
+def test_storage_save_failure_keeps_original_and_cleans_temp(tmp_path, monkeypatch):
+    led = Ledger.blank()
+    filepath = str(tmp_path / "ledger_fdopen_fail.json")
+    storage.save_document(led.document, filepath)
+    target = tmp_path / "ledger_fdopen_fail.json"
+    original = target.read_bytes()
+
+    def boom(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(storage.os, "fdopen", boom)
+    with pytest.raises(OSError):
+        storage.save_document(led.document, filepath)
+
+    assert target.read_bytes() == original
+    assert _all_tmp_names(tmp_path) == []
+
+
+def test_storage_save_replace_failure_keeps_original_and_cleans_temp(
+    tmp_path, monkeypatch
+):
+    led = Ledger.blank()
+    filepath = str(tmp_path / "ledger_replace_fail.json")
+    storage.save_document(led.document, filepath)
+    target = tmp_path / "ledger_replace_fail.json"
+    original = target.read_bytes()
+    real_replace = storage.os.replace
+    calls = {"count": 0}
+
+    def flaky_replace(source, destination):
+        calls["count"] += 1
+        if calls["count"] >= 2:  # 第 1 次是 .bak 备份，第 2 次是正式发布
+            raise OSError("replace blocked")
+        return real_replace(source, destination)
+
+    monkeypatch.setattr(storage.os, "replace", flaky_replace)
+    with pytest.raises(OSError):
+        storage.save_document(led.document, filepath)
+
+    assert target.read_bytes() == original
+    assert _all_tmp_names(tmp_path) == []
+
+
+def test_storage_save_bytes_match_documented_format(tmp_path):
+    led = Ledger.blank()
+    filepath = str(tmp_path / "ledger_bytes.json")
+    storage.save_document(led.document, filepath)
+
+    expected = json.dumps(led.document.to_dict(), ensure_ascii=False, indent=2) + "\n"
+    assert (tmp_path / "ledger_bytes.json").read_bytes() == expected.encode("utf-8")
+
+
 def test_template_and_blank(tmp_path):
     filepath = str(tmp_path / "template.json")
     Ledger.blank().export_template(filepath, sample=True)
@@ -624,6 +703,40 @@ def test_a6_import_transforms_csv(tmp_path):
     # 重复导入应报错
     with pytest.raises(ValidationError):
         led.import_transforms_csv(csv_path)
+
+
+def test_csv_imports_reject_oversized_file_before_parsing(tmp_path, monkeypatch):
+    """SEC-C-04：账本两个 CSV 入口都在 pd.read_csv 之前做规模检查。"""
+    import pandas as pd
+
+    from radar_tool import input_limits
+
+    monkeypatch.setattr(input_limits, 'MAX_FILE_SIZE', 10)
+
+    transforms_csv = tmp_path / 'transforms.csv'
+    transforms_csv.write_text(
+        'id,from,to,tx,ty,tz\nT1,body,cam,0,0,0\n', encoding='utf-8'
+    )
+    points_csv = tmp_path / 'points.csv'
+    points_csv.write_text('x,y,z\n0,0,1\n', encoding='utf-8')
+
+    calls = {'count': 0}
+    real_read_csv = pd.read_csv
+
+    def counting_read_csv(*args, **kwargs):
+        calls['count'] += 1
+        return real_read_csv(*args, **kwargs)
+
+    monkeypatch.setattr(pd, 'read_csv', counting_read_csv)
+
+    with pytest.raises(input_limits.InputResourceError):
+        Ledger.blank().import_transforms_csv(str(transforms_csv))
+    with pytest.raises(input_limits.InputResourceError):
+        Ledger.sample().transform_csv_file(
+            str(points_csv), str(tmp_path / 'out.csv'), 'camera_panchro', 'body'
+        )
+
+    assert calls['count'] == 0
 
 
 def test_d5_and_cli_roundtrip(tmp_path):

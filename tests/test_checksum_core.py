@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from radar_tool.checksum_core import (
     ALGORITHMS,
+    PRESET_SCHEMA_VERSION,
     ChecksumJob,
     ChecksumPreset,
     ChecksumPresetStore,
@@ -221,6 +224,89 @@ class PresetStoreTests(unittest.TestCase):
                     "checksum_bytes": 1,
                 }
             )
+
+
+class PresetStoreTempFileTests(unittest.TestCase):
+    """SEC-C-06：写盘临时文件唯一化（预存 .tmp 不被覆盖、失败无残留、字节格式不变）。"""
+
+    def _preset(self):
+        return ChecksumPreset(
+            name="temp-safety",
+            algorithm="crc16_modbus",
+            input_base="hex",
+            output_base="hex",
+            data_text="01 03 00 00 00 0A",
+            checksum_bytes=2,
+            endian="big",
+        )
+
+    def _leftover_temps(self, directory, protected_name):
+        return sorted(
+            name
+            for name in os.listdir(directory)
+            if name.endswith(".tmp") and name != protected_name
+        )
+
+    def test_preexisting_predictable_tmp_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "presets.json")
+            decoy = path + ".tmp"
+            with open(decoy, "w", encoding="utf-8") as handle:
+                handle.write("decoy")
+
+            store = ChecksumPresetStore(path)
+            store.save_all([self._preset()])
+
+            with open(decoy, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "decoy")
+            with open(path, encoding="utf-8") as handle:
+                self.assertEqual(
+                    json.load(handle)["presets"][0]["name"], "temp-safety"
+                )
+            self.assertEqual(
+                self._leftover_temps(directory, "presets.json.tmp"), []
+            )
+
+    def test_failure_keeps_original_bytes_and_leaves_no_temp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "presets.json")
+            store = ChecksumPresetStore(path)
+            store.save_all([self._preset()])
+            with open(path, "rb") as handle:
+                original = handle.read()
+
+            with patch(
+                "radar_tool.checksum_core.json.dump",
+                side_effect=RuntimeError("disk full"),
+            ):
+                with self.assertRaises(RuntimeError):
+                    store.save_all([self._preset()])
+
+            with open(path, "rb") as handle:
+                self.assertEqual(handle.read(), original)
+            self.assertEqual(
+                self._leftover_temps(directory, "presets.json.tmp"), []
+            )
+
+    def test_saved_bytes_match_documented_format(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "presets.json")
+            preset = self._preset()
+            ChecksumPresetStore(path).save_all([preset])
+
+            expected = (
+                json.dumps(
+                    {
+                        "schema": PRESET_SCHEMA_VERSION,
+                        "presets": [preset.to_dict()],
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+                + "\n"
+            )
+            with open(path, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), expected)
 
 
 if __name__ == "__main__":

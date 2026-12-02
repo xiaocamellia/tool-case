@@ -2,12 +2,14 @@
 
 用法::
 
-    .venv-build\\Scripts\\python.exe scripts\\ui_audit.py
-    .venv-build\\Scripts\\python.exe scripts\\ui_audit.py --sizes 960x640,1280x800
-    python scripts/ui_audit.py --mode structural --sizes 1024x640
+    .venv-build\\Scripts\\python.exe scripts\\ui_audit.py --platform windows
+    .venv-build\\Scripts\\python.exe scripts\\ui_audit.py --platform windows --sizes 960x640,1280x800
+    python scripts/ui_audit.py --platform windows --mode structural --sizes 1024x640
 
 输出：``artifacts/ui_audit/report.json`` + ``report.md``。
-有 error 时退出码 1，便于 CI 门禁。
+退出码：0 = windows 运行且无 error；1 = windows 运行且发现 error；2 = 平台不受支持（拒绝执行）。
+只有 ``--platform windows`` 可判定几何：离屏（offscreen/minimal）缺字体目录、字体度量失真，
+会给出并不存在的 error（D-14），因此本脚本在其它平台直接拒绝并打印替代命令。
 """
 
 from __future__ import annotations
@@ -50,6 +52,29 @@ def main() -> int:
     parser.add_argument("--mode", default="full", choices=["full", "structural"])
     parser.add_argument("--shots", action="store_true", help="同时保存每页截图")
     args = parser.parse_args()
+
+    if args.platform != "windows":
+        # D-14：离屏环境缺字体目录，字体度量失真，几何判定结论不可用（会报出不存在的 error）。
+        # 与其输出一批假告警让人误判项目状态，不如直接拒绝并给出可复制的替代命令。
+        replacement = (
+            ".venv-build\\Scripts\\python.exe scripts\\ui_audit.py --platform windows"
+            f" --sizes {args.sizes}"
+            + (f" --pages {args.pages}" if args.pages else "")
+            + (f" --mode {args.mode}" if args.mode != "full" else "")
+            + (" --shots" if args.shots else "")
+        )
+        print(
+            "拒绝执行：ui_audit 的几何判定依赖 Windows 平台的字体度量。\n"
+            f"  当前平台 `{args.platform}` 的字体目录不可用、度量失真，结论不可用于判定。\n"
+            "  实测（同一工作树、同样的 1024x640,1280x800）：\n"
+            "    --platform windows → 0 error / 10 warn，退出码 0\n"
+            "    默认 offscreen     → 3 error / 13 warn（A02×4/A03×1/A04×1 的 error 都是字体度量误报）\n"
+            "  请改用下面这条命令（其余参数已按本次调用拼好）：\n"
+            f"    {replacement}\n"
+            "  退出码语义：0=windows 运行且无 error；1=windows 运行且发现 error；2=平台不受支持（本提示）。",
+            file=sys.stderr,
+        )
+        return 2
 
     os.environ.setdefault("QT_QPA_PLATFORM", args.platform)
 

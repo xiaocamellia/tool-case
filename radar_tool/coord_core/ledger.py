@@ -391,7 +391,9 @@ class Ledger:
         import pandas as pd
 
         from ..export_safety import write_dataframe_csv
+        from ..input_limits import ensure_file_size
 
+        ensure_file_size(input_path, label='CSV 文件')
         dataframe = pd.read_csv(input_path)
         columns = {name.strip().lower(): name for name in dataframe.columns}
         if not all(key in columns for key in ("x", "y", "z")):
@@ -412,6 +414,9 @@ class Ledger:
         """
         import pandas as pd
 
+        from ..input_limits import ensure_file_size
+
+        ensure_file_size(input_path, label='CSV 文件')
         dataframe = pd.read_csv(input_path)
         columns = {name.strip().lower(): name for name in dataframe.columns}
         required = {"id", "from", "to", "tx", "ty", "tz"}

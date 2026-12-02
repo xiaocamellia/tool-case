@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import types
 from pathlib import Path
 
 import matplotlib
@@ -145,3 +147,54 @@ def test_restyle_applies_paper_tick_direction():
         # Tick 长度/方向通过 tick params 或 minor 可见性体现
         assert PAPER_RC_PARAMS['xtick.direction'] == 'in'
         assert matplotlib.rcParams['xtick.direction'] == 'in'
+
+
+# ---------------------------------------------------------------------------
+# SEC-C-07（S110/S112）：静默吞异常点补日志后，控制流不变、日志可见
+# ---------------------------------------------------------------------------
+
+
+def test_restyle_figure_logs_and_skips_failing_axes(monkeypatch, caplog):
+    """S112：单个 axes 刷新失败仍继续，但必须留下 debug 日志。"""
+    import radar_tool.plotting as plotting
+
+    def _boom(ax):
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr(plotting, 'restyle_axes_from_rc', _boom)
+    figure = types.SimpleNamespace(axes=[object(), object()])
+
+    with caplog.at_level(logging.DEBUG, logger=plotting.logger.name):
+        result = plotting.restyle_figure_from_rc(figure)
+
+    assert result is figure
+    records = [
+        record
+        for record in caplog.records
+        if record.name == plotting.logger.name
+        and record.levelno == logging.DEBUG
+    ]
+    assert len(records) == 2
+    assert all('RuntimeError' in record.getMessage() for record in records)
+
+
+def test_plot_linker_detach_all_logs_failures_and_clears(caplog):
+    """S110：批量解绑回调失败不抛出，但必须留下 debug 日志。"""
+    import radar_tool.plotting as plotting
+
+    def _boom():
+        raise RuntimeError('unlink failed')
+
+    linker = plotting.PlotLinker.__new__(plotting.PlotLinker)
+    linker._callbacks = {1: lambda: None, 2: _boom}
+
+    with caplog.at_level(logging.DEBUG, logger=plotting.logger.name):
+        linker._detach_all()
+
+    assert linker._callbacks == {}
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == plotting.logger.name
+    ]
+    assert any('RuntimeError' in message for message in messages)

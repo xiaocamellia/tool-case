@@ -9,6 +9,7 @@ import datetime
 import hashlib
 import shutil
 import re
+import tempfile
 from typing import Any
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox,
@@ -368,6 +369,13 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         empty_hint.setObjectName('emptyHint')
         empty_hint.setAlignment(Qt.AlignCenter)
         empty_hint.setWordWrap(True)
+        # U-06 / A13：窄栏下这段说明会折成两行，而卡片布局按单行 sizeHint 分配高度，
+        # 第二行会被下方按钮压掉（ui_audit A13 实测：高 26px < 文字需 36px）。
+        # 这里按「两行行高 + 2px 容差」给最小高度（与 A13 规格的 U-06 口径一致：
+        # 2×lineSpacing(17)+2 = 36），并与 36 取大，保证字体放大时也不会再被裁。
+        empty_hint.setMinimumHeight(
+            max(36, 2 * empty_hint.fontMetrics().lineSpacing() + 2)
+        )
         card_layout.addWidget(empty_hint)
 
         card_layout.addSpacing(6)
@@ -904,7 +912,9 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         self.edit_title.setText(rec.get('title', ''))
         try:
             self.edit_date.setDate(QDate.fromString(rec.get('date', datetime.date.today().isoformat()), 'yyyy-MM-dd'))
-        except Exception:
+        except Exception as exc:
+            # 记录里的日期字段损坏时回退为今天；不阻断加载，但要让用户/日志看到这份记录日期不可信
+            logger.warning('记录日期解析失败，已回退为今天：%s', type(exc).__name__)
             self.edit_date.setDate(QDate.currentDate())
         self.edit_personnel.setText(rec.get('personnel', ''))
         self.edit_location.setText(rec.get('location', ''))
@@ -1600,7 +1610,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
             'projects': projects,
         }
         filepath = os.path.join(DATA_DIR, 'experiments.json')
-        temporary_path = filepath + '.tmp'
+        temporary_path = ''
         try:
             backup_status = _backup_valid_json(
                 filepath, _normalize_projects_payload
@@ -1613,7 +1623,12 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
                     self._data_load_blocked = True
                     return False, '无法隔离损坏的试验数据文件'
             os.makedirs(DATA_DIR, exist_ok=True)
-            with open(temporary_path, 'w', encoding='utf-8') as f:
+            descriptor, temporary_path = tempfile.mkstemp(
+                prefix=f'.{os.path.basename(filepath)}.',
+                suffix='.tmp',
+                dir=DATA_DIR,
+            )
+            with os.fdopen(descriptor, 'w', encoding='utf-8') as f:
                 json.dump(payload, f, ensure_ascii=False, indent=2)
                 f.flush()
                 os.fsync(f.fileno())
@@ -1621,7 +1636,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
             return True, ''
         except Exception as e:
             logger.error(f'保存数据失败: {safe_exception_message(e)}')
-            if os.path.exists(temporary_path):
+            if temporary_path and os.path.exists(temporary_path):
                 try:
                     os.remove(temporary_path)
                 except OSError:
@@ -1686,7 +1701,11 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
             if parent_layout is not None:
                 parent_layout.insertWidget(0, banner)
             self._load_failure_banner = banner
-        except Exception:
+        except Exception as exc:
+            # 横幅只是提示手段，创建失败不能影响数据加载主流程；但必须留痕
+            logger.warning(
+                '创建「试验数据加载失败」横幅失败：%s', type(exc).__name__
+            )
             pass
 
     def statusBar(self):
