@@ -466,10 +466,16 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
         right_layout = QVBoxLayout(right_box)
         self.attribute_text = QPlainTextEdit()
         self.attribute_text.setReadOnly(True)
+        self.attribute_text.setPlaceholderText('在左侧树中选择坐标系 / 变换 / 限值以查看属性')
+        self.attribute_text.setMinimumHeight(96)
         right_layout.addWidget(self.attribute_text, 2)
         right_layout.addWidget(QLabel("结果 / 结论"))
         self.conclusion_text = QPlainTextEdit()
         self.conclusion_text.setReadOnly(True)
+        # 空态引导（评审 P1-3）：此前两块面板整屏空白，用户不知道下一步点哪
+        self.conclusion_text.setPlaceholderText(
+            '在左侧账本树中选择一个坐标系或变换，\n或在上方选择源系与目标系后点击「查询变换」')
+        self.conclusion_text.setMinimumHeight(96)
         right_layout.addWidget(self.conclusion_text, 1)
         splitter.addWidget(right_box)
 
@@ -598,7 +604,12 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
         self.budget_table.setHorizontalHeaderLabels(
             ["路径段", "平移σ(mm)", "旋转σ(″)", "方差占比", "贡献(″)", "标注"]
         )
-        fit_columns_to_content(self.budget_table)
+        # 布局评审：6 列按内容定宽会超出栏宽，末列「标注」被裁掉。改为等分
+        # stretch + 无横向滚动，6 个字段在 1024 宽下全部可见（长文本省略）。
+        budget_header = self.budget_table.horizontalHeader()
+        budget_header.setSectionResizeMode(QHeaderView.Stretch)
+        budget_header.setMinimumSectionSize(64)
+        self.budget_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         layout.addWidget(QLabel("误差预算分解"))
         layout.addWidget(self.budget_table, 1)
 
@@ -1324,6 +1335,8 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
                 if row_index == len(rows) - 1:
                     item.setFont(make_font('fs13', bold=True))
                 self.budget_table.setItem(row_index, col_index, item)
+        # 数据与角色字体就位后重算列宽，否则表头按构建期字体量测会截断
+        # 列宽由构造时的 Stretch 策略接管，此处不再按内容重设（会推掉末列）。
         self._refresh_tables()
         from .coord_core.error_budget import FOOTER_NOTE
 

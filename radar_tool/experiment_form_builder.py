@@ -244,7 +244,7 @@ class SectionsFormBuilder:
         set_variant(btn_add, 'primary')
         btn_remove = QPushButton('移除选中')
         set_button_icon(btn_remove, 'delete')
-        set_variant(btn_remove, 'warning')
+        set_variant(btn_remove, 'danger')
         img_list = QListWidget()
         img_list.setMaximumHeight(72)
         for img in images:

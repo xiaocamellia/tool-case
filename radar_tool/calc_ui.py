@@ -2,7 +2,7 @@
 import math
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QComboBox, QDoubleSpinBox,
-    QSpinBox, QSplitter,
+    QSizePolicy, QSpinBox, QSplitter,
     QFrame, QListWidget, QListWidgetItem, QLineEdit, QScrollArea, QStackedWidget
 )
 from PyQt5.QtCore import Qt
@@ -152,7 +152,9 @@ class _BaseCalc(QWidget):
         self.main_layout.setSpacing(SPACING_PX['sp4'])
         self._build_inputs()
         scroll.setWidget(container)
-        layout.addWidget(scroll, 1)
+        # 滚动区按内容高度收缩，多余空白留到结果卡下方（避免结果被顶到面板底部）
+        scroll.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        layout.addWidget(scroll)
 
         # 公式显示区（--fs-12 等宽 / --info-bg 底，不再抢 L1 焦点）
         self.formula_label = QLabel()
@@ -164,7 +166,16 @@ class _BaseCalc(QWidget):
         # 属性名保持 result_text（测试与其它模块按此名引用，含 toPlainText()）
         self.result_text = ResultCard(title='计算结果')
         self.result_text.set_empty('录入参数后自动计算')
-        layout.addWidget(self.result_text)
+        # 宽屏限宽居中（评审 P1-2）：此前内容全部挤在左侧、右侧整屏空白。
+        # 用一行 HBox 包住并两侧留白，最大宽度按 760px（约 60 字符行宽）。
+        _result_row = QHBoxLayout()
+        _result_row.setContentsMargins(0, 0, 0, 0)
+        _result_row.addStretch(1)
+        self.result_text.setMaximumWidth(760)
+        _result_row.addWidget(self.result_text, 0)
+        _result_row.addStretch(1)
+        layout.addLayout(_result_row)
+        layout.addStretch(1)
 
     def _build_inputs(self):
         """子类重写此方法构建输入控件，使用 self.main_layout 添加内容"""
@@ -210,6 +221,9 @@ class _BaseCalc(QWidget):
 class _UnitConverter(_BaseCalc):
     def __init__(self, parent=None):
         super().__init__('单位转换器', parent)
+        # 本计算器是「手动触发」范式（有「执行转换」按钮），基类默认的空态
+        # 提示「录入参数后自动计算」与之矛盾（评审 P0#1），此处覆盖。
+        self.result_text.set_empty('选择转换类型与单位后，点击「执行转换」')
         self._update_formula(0)
 
     def _update_formula(self, idx):

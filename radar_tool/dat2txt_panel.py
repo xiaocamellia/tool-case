@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (
     QAbstractItemView,
     QComboBox,
     QFileDialog,
+    QFormLayout,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -25,7 +26,6 @@ from PyQt5.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMessageBox,
-    QProgressBar,
     QPushButton,
     QSpinBox,
     QTextEdit,
@@ -54,7 +54,7 @@ from .errors import safe_exception_message
 from .logger import get_logger
 from .ui_theme import (set_button_icon, set_text_tone, set_variant,
                      style_primary_button, SPACING_PX)
-from .ui_layout import sync_form_label_width
+from .ui_layout import LabeledProgressBar, bounded_scroll, sync_form_label_width
 
 logger = get_logger('dat2txt_panel')
 
@@ -148,7 +148,14 @@ class Dat2TxtPanel(QWidget):
 
     # ------------------------------------------------------------------ UI
     def _init_ui(self):
-        root = QVBoxLayout(self)
+        # 外层：内容放进有界滚动容器（boundedPane）。窗口偏矮时整页滚动，
+        # 而不是把「导出参数」组压到低于最小高度——那会让栅格行高塌陷、
+        # 标签文字直接盖在输入框上（用户截图的“标签折叠”）。
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        container = QWidget()
+        root = QVBoxLayout(container)
         root.setContentsMargins(SPACING_PX['sp6'], SPACING_PX['sp6'],
                              SPACING_PX['sp6'], SPACING_PX['sp6'])
         root.setSpacing(8)
@@ -163,66 +170,82 @@ class Dat2TxtPanel(QWidget):
         root.addLayout(heading)
 
         # ===== 导出参数 =====
+        # 用 QFormLayout：标签列由表单自己统一右对齐定宽，字段列统一拉伸，
+        # 不再依赖 QGridLayout 的列宽分配（那套在宿主窗口里会把标签列撑到 260px、
+        # 控件缩在中间，用户看到的就是“标签折叠/错位”）。
         param_group = QGroupBox('导出参数')
-        grid = QGridLayout(param_group)
-        grid.setHorizontalSpacing(8)
-        grid.setVerticalSpacing(6)
+        form = QFormLayout(param_group)
+        form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        # 不要设 AlignLeft：那会把字段区按 sizeHint 压到左侧；默认 Fill 才让输入框
+        # 铺满可用宽度（字段增长策略已设为 AllNonFixedFieldsGrow）。
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        form.setRowWrapPolicy(QFormLayout.DontWrapRows)
+        form.setHorizontalSpacing(SPACING_PX['sp3'])
+        form.setVerticalSpacing(SPACING_PX['sp2'])
 
-        grid.addWidget(QLabel('数据类型'), 0, 0)
         self.combo_dataset = QComboBox()
         for dataset in DATASETS:
             self.combo_dataset.addItem(dataset.label, dataset.key)
         self.combo_dataset.setToolTip('决定单帧长度与字段定义')
         self.combo_dataset.currentIndexChanged.connect(self._on_dataset_changed)
-        grid.addWidget(self.combo_dataset, 0, 1, 1, 3)
+        form.addRow('数据类型', self.combo_dataset)
 
-        grid.addWidget(QLabel('dat 文件'), 1, 0)
         self.edit_dat_path = QLineEdit()
         self.edit_dat_path.setPlaceholderText('选择雷达模拟器记录的 .dat 文件')
         self.edit_dat_path.editingFinished.connect(self._on_dat_path_edited)
-        grid.addWidget(self.edit_dat_path, 1, 1, 1, 2)
         self.btn_browse_dat = QPushButton('浏览…')
+        self.btn_browse_dat.setMaximumWidth(110)
         self.btn_browse_dat.clicked.connect(self._browse_dat)
         set_button_icon(self.btn_browse_dat, 'open')
-        grid.addWidget(self.btn_browse_dat, 1, 3)
+        dat_row = QHBoxLayout()
+        dat_row.setContentsMargins(0, 0, 0, 0)
+        dat_row.setSpacing(SPACING_PX['sp2'])
+        dat_row.addWidget(self.edit_dat_path, 1)
+        dat_row.addWidget(self.btn_browse_dat)
+        form.addRow('dat 文件', dat_row)
 
-        grid.addWidget(QLabel('输出文件'), 2, 0)
         self.edit_txt_path = QLineEdit()
         self.edit_txt_path.setPlaceholderText('默认与 dat 同目录，{表名}_{时间戳}_export.txt')
-        grid.addWidget(self.edit_txt_path, 2, 1, 1, 2)
         self.btn_browse_out = QPushButton('另存为…')
+        self.btn_browse_out.setMaximumWidth(110)
         self.btn_browse_out.clicked.connect(self._browse_out)
         set_button_icon(self.btn_browse_out, 'save')
-        grid.addWidget(self.btn_browse_out, 2, 3)
+        out_row = QHBoxLayout()
+        out_row.setContentsMargins(0, 0, 0, 0)
+        out_row.setSpacing(SPACING_PX['sp2'])
+        out_row.addWidget(self.edit_txt_path, 1)
+        out_row.addWidget(self.btn_browse_out)
+        form.addRow('输出文件', out_row)
 
-        grid.addWidget(QLabel('起始时间'), 3, 0)
         self.edit_start = QLineEdit()
         self.edit_start.setPlaceholderText('yyyy-MM-dd HH:mm:ss')
-        self.edit_start.setMaximumWidth(170)
-        grid.addWidget(self.edit_start, 3, 1)
+        form.addRow('起始时间', self.edit_start)
 
-        time_box = QHBoxLayout()
-        time_box.addWidget(QLabel('结束时间'))
         self.edit_end = QLineEdit()
         self.edit_end.setPlaceholderText('yyyy-MM-dd HH:mm:ss')
-        self.edit_end.setMaximumWidth(170)
-        time_box.addWidget(self.edit_end)
-        time_box.addWidget(QLabel('采样间隔'))
+        form.addRow('结束时间', self.edit_end)
+
         self.spin_interval = QSpinBox()
         self.spin_interval.setRange(0, 100000)
         self.spin_interval.setToolTip('0 = 导出全部帧；N = 每 N+1 帧取 1 帧')
-        time_box.addWidget(self.spin_interval)
+        self.spin_interval.setMaximumWidth(140)
         self.btn_time_range = QPushButton('读取时间范围')
+        self.btn_time_range.setMaximumWidth(132)
         self.btn_time_range.setToolTip('读取 dat 首/末帧时间并填入起止时间')
         self.btn_time_range.clicked.connect(self._load_time_range)
         set_button_icon(self.btn_time_range, 'reload')
-        time_box.addWidget(self.btn_time_range)
-        time_box.addStretch()
-        grid.addLayout(time_box, 3, 2, 1, 2)
+        interval_row = QHBoxLayout()
+        interval_row.setContentsMargins(0, 0, 0, 0)
+        interval_row.setSpacing(SPACING_PX['sp2'])
+        interval_row.addWidget(self.spin_interval)
+        interval_row.addWidget(self.btn_time_range)
+        interval_row.addStretch(1)
+        form.addRow('采样间隔', interval_row)
 
         hint = QLabel('间隔 0 = 导出全部帧，1 = 每 2 帧取 1 帧；起止时间为闭区间')
         set_text_tone(hint, 'hint')
-        grid.addWidget(hint, 4, 0, 1, 4)
+        hint.setWordWrap(True)
+        form.addRow('', hint)
 
         root.addWidget(param_group)
 
@@ -276,7 +299,7 @@ class Dat2TxtPanel(QWidget):
         set_variant(self.btn_cancel, 'warning')
         action_row.addWidget(self.btn_cancel)
 
-        self.progress_bar = QProgressBar()
+        self.progress_bar = LabeledProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         action_row.addWidget(self.progress_bar, 1)
@@ -302,7 +325,9 @@ class Dat2TxtPanel(QWidget):
         self.txt_log.setMinimumHeight(120)
         log_layout.addWidget(self.txt_log)
         root.addWidget(log_group)
-        sync_form_label_width(self)
+        sync_form_label_width(container)
+        outer.addWidget(bounded_scroll(container,
+                                       horizontal_policy=Qt.ScrollBarAlwaysOff))
 
     # ----------------------------------------------------------- 列定义
     @property

@@ -1,0 +1,72 @@
+{
+  "planId": "wp-aceb8fba-4434-4f76-9e83-0bdc2ccc4010",
+  "subtaskId": "T1",
+  "status": "done",
+  "phases": {
+    "execution": {
+      "steps": [
+        "通读 docs/设计文档/项目现状与开发上下文-2026-12-02.md（328 行）并抽取仓库基线、Qt/构建、缩放、文档地图等事实",
+        "回方案原文定位 §1.1 chevron/qrc、§1.2 HiDPI、§1.3 220px、§2.1 圆角、§3.2 色彩、§5.2 内存等章节并记录行号",
+        "以工程文件为证据源逐项实证 4 项假设：全仓 find 查 .qrc/CMake/.pro、grep :/icons/chevron、grep setMaximumWidth 值分布、读 run.py DPI 开关、读 ui_theme 令牌与 QSS 规则、查 setMask/clipPath",
+        "交叉核对快照数字与仓库实测（文件数/非空行数/HEAD/文档存在性），量化基线错位",
+        "落盘事实基线报告并做结构断言（17 条事实、4 项假设、3 共性、4 遗漏、4 条推断、复核索引表、未验证清单）"
+      ],
+      "deviations": [
+        "主计划假设本仓库含 305ce4e/e3c3e8a 最新形态；实测 HEAD=73d1b5d 且两提交不存在，改为以 73d1b5d 为证据边界并把最新形态相关项列入 unverified"
+      ]
+    },
+    "verification": {
+      "retrospective": {
+        "problems": [
+          "本仓库 HEAD=73d1b5d，快照所述 305ce4e/e3c3e8a 与 main 最新形态不可达，代码事实只能限定在该提交，存在跨提交引用风险",
+          "无 .venv-build，且硬约束禁止装依赖/起服务，pytest 与 ui_audit 数字及箭头渲染效果无法复跑"
+        ],
+        "detours": [],
+        "resolutions": [
+          "以 git cat-file 证明两提交不存在，改用文件数/非空行数双向比对（86 vs 88、34728 vs 35727；6202 vs 6339）量化基线错位，并在报告与下游约束中强制标注 commit=73d1b5d",
+          "将所有运行类断言移入未验证清单（6 项），判定只依据可 grep/可 sed 的静态证据，每条附复现命令与期望输出"
+        ],
+        "prevention": [
+          "后续任何评审引用代码事实必须带 commit 与 file:line；涉及最新形态先由主 Agent 取到 e3c3e8a 再定",
+          "凡方案文本声称的“现状缺陷”，先做零命中校验（grep 计数为 0 即判定为提案风险而非既有缺陷），禁止沿用上一版方案的隐患叙述"
+        ]
+      }
+    },
+    "acceptance": [
+      {
+        "criterion": "A1 基线覆盖三个共性问题与四项遗漏",
+        "result": "pass",
+        "evidence": "报告 §2「P-1 箭头资源(0 处 :/icons、无 qrc)/P-2 HiDPI+13px 字阶(run.py:33,41-46；_ROLE_FONTS fs12 24 处)/P-3 220px(0 命中，43 处分布 60~620，无按钮)」；§3「O-1 圆角裁切(无 setMask/clipPath，rCard=rBtn=4px)/O-2 顶栏 960(main_window.py:54 为 1024×640)/O-3 色彩双载(home_panel 无按组色，success #1F7A57，方案改 #8C5A2B 与 warning #B07C16 邻近)/O-4 内存(SessionDataBus 0 处，unverified)」；结构断言 facts=17、P=3、O=4"
+      },
+      {
+        "criterion": "A2 任一条可被他人按出处复核",
+        "result": "pass",
+        "evidence": "报告 §6 复核索引给出 10 条 命令→期望输出 对照（如 find . -iname '*.qrc' → 空；grep -c 'font-size' ui_theme.py → 0；git cat-file -t 305ce4e → fatal）；全部 17 条事实均带 file:line 或 命令证据，含质量要求 3 条：每条带出处、推断单列 §5（I-01~I-04）、§7 列出 6 项 unverified 未引入文档外结论"
+      }
+    ],
+    "artifacts": [
+      {
+        "kind": "file",
+        "ref": "reports/T1/T1-事实基线与假设实证-2026-12-02.md"
+      }
+    ],
+    "departmentSummary": {
+      "keyResults": [
+        "4 项技术假设实证判定：qrc 不存在（全仓 0 个 .qrc/CMake/.pro、代码 0 处 :/icons）、220px 零命中（43 处 setMaximumWidth 全为局部控件）、圆角有条件成立（rCard=rBtn=4px 且无裁剪机制）、HiDPI 已实现（run.py 四开关齐备）",
+        "建立带 file:line 的事实基线 17 条、推断 4 条、未验证 6 条，覆盖 3 共性（箭头/HiDPI+13px/220px）与 4 遗漏（圆角/顶栏/色彩/内存）",
+        "发现 P0 基线错位：本仓库 HEAD=73d1b5d，快照所述 305ce4e/e3c3e8a 不可达，规模数字双向不符（86 vs 88 文件、34728 vs 35727 非空行）"
+      ],
+      "keyInfo": [
+        "方案 QSS 写 font-size:13px 与既有纪律冲突：ui_theme.py:39-46 明确 QSS 不承担字体（QTBUG-72734），字体唯一落点为 make_font/_ROLE_FONTS",
+        "半径令牌为 rCard/rBtn=4px（方案要 10/8px），hMd=32px（方案 QSS 写 30px），改半径需先改令牌并替换 $rCard 8 处、$rBtn 6 处",
+        "最小窗口为 1024×640（main_window.py:54），方案以 960×640 为验收档；实机缩放假 175%（快照:37），方案只写 125%/150%"
+      ],
+      "importantInfo": [
+        "variant/repolish 机制已存在（ui_theme.py:1074/1089，43 处调用），方案把“新增 variant”写作修订属重复既有能力",
+        "首页现为 12 工具/6 分类，方案三分组是重分类（checksum→仿真、calib→外场）而非改色；game 默认隐藏故可见 11 卡与方案一致",
+        "下游引用本报告须标注 commit=73d1b5d；220px 不得再写成现状缺陷；圆角 10px 须先改令牌；运行类数字一律 unverified"
+      ],
+      "sources": []
+    }
+  }
+}

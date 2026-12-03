@@ -236,27 +236,32 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         action_layout.setSpacing(SPACING_PX['sp2'])
         # 页面标题由工作区栏唯一承担（I7），面板内不再重复大标题。
 
+        # 新建类按钮：移到左侧树顶部（评审 P1-2），与树上下文菜单「新建/删除」同区；
+        # 顶栏只保留流程类按钮。原三颗与保存/起止混排两处，层级不清。
         self.btn_new_project = QPushButton('新建项目')
         set_button_icon(self.btn_new_project, 'add')
         self.btn_new_project.clicked.connect(self._new_project)
         set_variant(self.btn_new_project, 'secondary')
-        top_layout.addWidget(self.btn_new_project)
 
         self.btn_new_task = QPushButton('新建任务')
         set_button_icon(self.btn_new_task, 'add')
         self.btn_new_task.clicked.connect(self._new_task)
-        top_layout.addWidget(self.btn_new_task)
 
         self.btn_new_record = QPushButton('新建记录')
         set_button_icon(self.btn_new_record, 'add')
         self.btn_new_record.clicked.connect(self._new_record)
         set_variant(self.btn_new_record, 'secondary')
-        top_layout.addWidget(self.btn_new_record)
 
-        top_layout.addStretch(1)
+        new_row = QHBoxLayout()
+        new_row.setContentsMargins(0, 0, 0, 0)
+        new_row.setSpacing(SPACING_PX['sp2'])
+        new_row.addWidget(self.btn_new_project)
+        new_row.addWidget(self.btn_new_task)
+        new_row.addWidget(self.btn_new_record)
+        # 布局评审：新建类按钮不再单独挂在左栏树顶，与保存/起止/导出合成同一条工具栏
+        # ——左「新建组」、右「流程组」，中间拉伸分隔；状态文字下沉为独立提示行。
         self.lbl_save_status = QLabel('')
         set_text_tone(self.lbl_save_status, 'hint')
-        action_layout.addWidget(self.lbl_save_status, 1)
         self.btn_save = QPushButton('保存')
         set_button_icon(self.btn_save, 'save')
         self.btn_save.clicked.connect(self._save_current_record)
@@ -276,7 +281,6 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         action_layout.addWidget(self.btn_trial_end)
         self.lbl_trial_time = QLabel('')
         set_text_tone(self.lbl_trial_time, 'hint')
-        action_layout.addWidget(self.lbl_trial_time, 1)
 
         # 导出菜单
         self.btn_export_word = QPushButton('导出 ▼')
@@ -310,8 +314,23 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         act_delete_tree = QAction('删除', self)
         act_delete_tree.triggered.connect(self._delete_selected)
         self.tree_context_menu.addAction(act_delete_tree)
-        toolbar_layout.addLayout(top_layout)
-        toolbar_layout.addLayout(action_layout)
+        # 一条工具栏：左侧新建组 + 拉伸 + 右侧流程组；第二行是状态提示（muted）。
+        toolbar_row = QHBoxLayout()
+        toolbar_row.setContentsMargins(0, 0, 0, 0)
+        toolbar_row.setSpacing(SPACING_PX['sp2'])
+        toolbar_row.addLayout(new_row)
+        toolbar_row.addStretch(1)
+        toolbar_row.addLayout(action_layout)
+
+        status_row = QHBoxLayout()
+        status_row.setContentsMargins(0, 0, 0, 0)
+        status_row.setSpacing(SPACING_PX['sp2'])
+        status_row.addWidget(self.lbl_save_status)
+        status_row.addWidget(self.lbl_trial_time)
+        status_row.addStretch(1)
+
+        toolbar_layout.addLayout(toolbar_row)
+        toolbar_layout.addLayout(status_row)
         layout.addLayout(toolbar_layout)
 
         # ===== 主分割器 =====
@@ -331,6 +350,7 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         left_layout.addWidget(self.tree_projects, 1)
 
         self.btn_delete_item = QPushButton('删除选中')
+        set_variant(self.btn_delete_item, 'danger')
         set_button_icon(self.btn_delete_item, 'delete')
         self.btn_delete_item.clicked.connect(self._delete_selected)
         style_warning_button(self.btn_delete_item)

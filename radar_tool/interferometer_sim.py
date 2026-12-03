@@ -16,11 +16,11 @@ from matplotlib.backends.backend_qt5agg import (
 )
 from matplotlib.figure import Figure
 
-from .ui_theme import make_font, set_text_tone  # V2 语义样式工具
+from .ui_theme import make_font, set_text_tone, set_variant  # V2 语义样式工具
 from .ui_theme import set_button_icon, style_primary_button, style_warning_button
 from .ui_theme import SPACING_PX, SIZES_PX
 from .ui_layout import (
-    ResponsiveSplitMixin, fit_columns_to_content,
+    ResponsiveSplitMixin, bounded_scroll, fit_columns_to_content,
     form_label, limit_input_widths, make_chart_toolbar,
     set_table_height,
     sync_form_label_width,
@@ -90,16 +90,16 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         
         self.btn_run = QPushButton('开始仿真')
         self.btn_run.clicked.connect(self.run_simulation)
-        style_primary_button(self.btn_run)
         set_button_icon(self.btn_run, 'play')
         style_primary_button(self.btn_run)
         ctrl_layout.addWidget(self.btn_run)
         
+        # 按钮四档：本页唯一主操作是「开始仿真」；评估为次操作，
+        # 不再套 style_primary_button（否则两颗实心深蓝互相争抢）。
         self.btn_mc = QPushButton('蒙特卡洛评估')
         set_button_icon(self.btn_mc, 'run')
-        self.btn_mc.setProperty('variant', 'secondary')
         self.btn_mc.clicked.connect(self.run_monte_carlo)
-        style_primary_button(self.btn_mc)
+        set_variant(self.btn_mc, 'secondary')
         ctrl_layout.addWidget(self.btn_mc)
         
         self.btn_clear = QPushButton('清除结果')
@@ -126,15 +126,11 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         self._create_algorithm_config(left_layout)
         
         # 侧栏滚动：窗口纵向不足时滚动而非压叠/裁切组框（D-02 症状类根因）。
-        from PyQt5.QtWidgets import QScrollArea
-        left_scroll = QScrollArea()
-        left_scroll.setWidgetResizable(True)
-        left_scroll.setFrameShape(QScrollArea.NoFrame)
-        left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         # 横向滚动条关闭 = 超宽内容会被静默裁掉。左栏给足 545px，
         # 让「标签 + 控件」4 列栅格完整落在视口内（1024 窗口仍放得下）。
-        left_scroll.setMinimumWidth(545)
-        left_scroll.setWidget(left_widget)
+        # A11 归零：统一走 bounded_scroll（boundedPane），不再手写 QScrollArea。
+        left_scroll = bounded_scroll(left_widget, min_width=545,
+                                     horizontal_policy=Qt.ScrollBarAlwaysOff)
 
         splitter.addWidget(left_scroll)
         
@@ -250,11 +246,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         self.lbl_radius.hide()
         self.spin_radius.hide()
         
-        # ---- 第3行右侧: 波长 ----
-        layout.addWidget(form_label('波长λ:'), 3, 2)
-        self.lbl_wavelength = QLabel('0.1250 m')
-        set_text_tone(self.lbl_wavelength, 'primary')
-        layout.addWidget(self.lbl_wavelength, 3, 3)
+        # 波长派生量移到「信号参数」组，紧跟载波频率（评审 P1-3）
         
         # ---- 第4行: 自定义坐标按钮 ----
         self.btn_edit_coords = QPushButton('编辑坐标')
@@ -263,8 +255,22 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         layout.addWidget(self.btn_edit_coords, 4, 0, 1, 2)
         self.btn_edit_coords.hide()
         
+        self._align_form_labels(group)
         parent_layout.addWidget(group)
     
+    @staticmethod
+    def _align_form_labels(group):
+        """表单标签右对齐 + 统一列宽（评审 P0#2：标签与控件基线不齐）。"""
+        from PyQt5.QtWidgets import QGridLayout
+        layout = group.layout()
+        if not isinstance(layout, QGridLayout):
+            return
+        for row in range(layout.rowCount()):
+            item = layout.itemAtPosition(row, 0)
+            widget = item.widget() if item is not None else None
+            if widget is not None and widget.__class__.__name__ == 'QLabel':
+                widget.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+
     def _create_signal_config(self, parent_layout):
         group = QGroupBox('信号参数')
         layout = QGridLayout(group)
@@ -274,59 +280,78 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         layout.setHorizontalSpacing(SPACING_PX['sp4'])
         layout.setVerticalSpacing(SPACING_PX['sp4'])
         
+        # 布局重构 v3：参数控件不再拉满整行（控件最大宽 150），四个参数收紧成
+        # 两行两列；目标信号表紧接参数之后、占满整栏宽度，5 个字段全部可见。
+        layout.setColumnStretch(4, 1)
+
         layout.addWidget(QLabel('载波频率:'), 0, 0)
         self.combo_fc = QComboBox()
         self.combo_fc.addItems(['2.4 GHz', '1.0 GHz', '5.8 GHz', '10 GHz', '自定义'])
         self.combo_fc.setCurrentIndex(0)
+        self.combo_fc.setMaximumWidth(150)
         self.combo_fc.currentIndexChanged.connect(self.on_fc_changed)
         layout.addWidget(self.combo_fc, 0, 1)
-        
-        self.edit_fc_custom = QLineEdit('2400000000')
-        self.edit_fc_custom.setPlaceholderText('单位: Hz')
-        self.edit_fc_custom.textChanged.connect(self.update_wavelength)
-        self.edit_fc_custom.hide()
-        layout.addWidget(self.edit_fc_custom, 0, 2)
+
+        # 波长派生量：与输入量（载波频率）同组同行，避免游离在卡片右下角
+        layout.addWidget(form_label('波长 λ:'), 0, 2)
+        self.lbl_wavelength = QLabel('0.1250 m')
+        set_text_tone(self.lbl_wavelength, 'primary')
+        self.lbl_wavelength.setToolTip('由载波频率推导：λ = c / f')
+        layout.addWidget(self.lbl_wavelength, 0, 3)
 
         layout.addWidget(QLabel('默认SNR (dB):'), 1, 0)
         self.spin_snr = QDoubleSpinBox()
         self.spin_snr.setRange(-30, 60)
         self.spin_snr.setValue(20)
         self.spin_snr.setDecimals(1)
+        self.spin_snr.setMaximumWidth(110)
         self.spin_snr.setToolTip('修改后同步到目标信号表的 SNR 列')
         self.spin_snr.valueChanged.connect(self._on_default_snr_changed)
         layout.addWidget(self.spin_snr, 1, 1)
-        
-        layout.addWidget(QLabel('快拍数:'), 2, 0)
+
+        layout.addWidget(QLabel('快拍数:'), 1, 2)
         self.spin_snapshots = QSpinBox()
         self.spin_snapshots.setRange(10, 100000)
         self.spin_snapshots.setValue(1000)
         self.spin_snapshots.setSingleStep(100)
-        layout.addWidget(self.spin_snapshots, 2, 1)
-        
-        self.target_table = QTableWidget()
-        self.target_table.setColumnCount(5)
-        self.target_table.setHorizontalHeaderLabels(['方位°', '俯仰°', '频率kHz', '幅度', 'SNR dB'])
-        # 布局重构：原先整表 Stretch + setMaximumHeight(115)（115 不在 4/8 刻度），
-        # 窄屏下表格被压成 71px 只露 1.5 行。改为按内容定宽 + 末列 stretch，
-        # 高度按「表头 30 + 5 行 × 28」约束，超出走表格自身滚动条（表头常驻）。
-        fit_columns_to_content(self.target_table)
-        set_table_height(self.target_table, visible_rows=5)
-        self.target_table.itemChanged.connect(self._on_target_cell_changed)
-        layout.addWidget(QLabel('目标信号:'), 3, 0)
-        layout.addWidget(self.target_table, 3, 1, 1, 3)
-        self._sync_target_rows(1)
+        self.spin_snapshots.setMaximumWidth(110)
+        layout.addWidget(self.spin_snapshots, 1, 3)
 
-        target_btn_layout = QHBoxLayout()
+        self.edit_fc_custom = QLineEdit('2400000000')
+        self.edit_fc_custom.setPlaceholderText('单位: Hz')
+        self.edit_fc_custom.setMaximumWidth(150)
+        self.edit_fc_custom.textChanged.connect(self.update_wavelength)
+        self.edit_fc_custom.hide()
+        layout.addWidget(self.edit_fc_custom, 2, 1)
+
+        # 目标信号：标题与增删按钮同一行（省一行高度），表格紧接其后整宽铺开。
+        target_head = QHBoxLayout()
+        target_head.setContentsMargins(0, 0, 0, 0)
+        target_head.addWidget(QLabel('目标信号:'))
+        target_head.addStretch()
         self.btn_add_target = QPushButton('新增目标')
         set_button_icon(self.btn_add_target, 'add')
         self.btn_add_target.clicked.connect(self._add_target_row)
-        target_btn_layout.addWidget(self.btn_add_target)
+        target_head.addWidget(self.btn_add_target)
         self.btn_remove_target = QPushButton('删除目标')
+        set_variant(self.btn_remove_target, 'danger')
         set_button_icon(self.btn_remove_target, 'delete')
         self.btn_remove_target.clicked.connect(self._remove_target_row)
-        target_btn_layout.addWidget(self.btn_remove_target)
-        target_btn_layout.addStretch()
-        layout.addLayout(target_btn_layout, 4, 1, 1, 3)
+        target_head.addWidget(self.btn_remove_target)
+        layout.addLayout(target_head, 2, 0, 1, 4)
+
+        self.target_table = QTableWidget()
+        self.target_table.setColumnCount(5)
+        self.target_table.setHorizontalHeaderLabels(['方位°', '俯仰°', '频率kHz', '幅度', 'SNR'])
+        # 5 列全部可见：等分 stretch（原先按内容定宽把末两列推出视口）。
+        target_header = self.target_table.horizontalHeader()
+        target_header.setSectionResizeMode(QHeaderView.Stretch)
+        target_header.setMinimumSectionSize(56)
+        self.target_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        set_table_height(self.target_table, visible_rows=5)
+        self.target_table.itemChanged.connect(self._on_target_cell_changed)
+        layout.addWidget(self.target_table, 3, 0, 1, 4)
+        self._sync_target_rows(1)
 
         nonideal_group = QGroupBox('非理想因素')
         nonideal_layout = QGridLayout(nonideal_group)
@@ -377,8 +402,9 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         nonideal_group.setMinimumHeight(
             SIZES_PX['tableHdrH'] + 4 * (SIZES_PX['hSm'] + SPACING_PX['sp4'])
             + 2 * SPACING_PX['sp5'])
-        layout.addWidget(nonideal_group, 5, 0, 1, 4)
+        layout.addWidget(nonideal_group, 6, 0, 1, 4)
         
+        self._align_form_labels(group)
         parent_layout.addWidget(group)
     
     def _sync_target_rows(self, count):
@@ -519,6 +545,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         self.spin_scan_step.setDecimals(2)
         layout.addWidget(self.spin_scan_step, 1, 3)
         
+        self._align_form_labels(group)
         parent_layout.addWidget(group)
     
     # ---------- 结果面板 ----------

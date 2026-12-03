@@ -41,7 +41,9 @@ from PyQt5.QtWidgets import (
     QHeaderView,
     QLabel,
     QLayout,
+    QHBoxLayout,
     QLineEdit,
+    QProgressBar,
     QScrollArea,
     QSpinBox,
     QTableWidget,
@@ -49,7 +51,8 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .ui_theme import SIZES_PX, SPACING_PX, TOKENS, make_line_icon
+from .ui_theme import (SIZES_PX, SPACING_PX, TOKENS, make_font,
+                      make_line_icon)
 
 # ---------------------------------------------------------------------------
 # 尺寸常量（语义命名，值全部落到 ui_theme 令牌）
@@ -395,6 +398,101 @@ def bounded_scroll(content, *, min_width=None, max_width=None,
 # ---------------------------------------------------------------------------
 # 流式布局（按钮/标签按自身宽度换行，绝不均分整行）
 # ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# 复合展示件（布局角色，不承载业务逻辑）
+# ---------------------------------------------------------------------------
+
+class KeyValueLabel(QWidget):
+    """键值状态行：整串 '键: 值' 拆为右对齐键列 + 左对齐值列的结构化展示。
+
+    对外保持 QLabel 的最小读写面（text() / setText() / setToolTip()），
+    既有面板与测试按整串读写不受影响；渲染时才在第一个 ': ' 处拆分。
+    键列固定 LABEL_COL_MIN_W 宽、右对齐，与同栅格表单标签列共用右基线；
+    键用 fs12 辅助灰，值保持全局 fs13 正文色。
+    """
+
+    def __init__(self, text='', parent=None, *, key_width=LABEL_COL_MIN_W):
+        super().__init__(parent)
+        self._text = ''
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SPACING_PX['sp3'])
+        self._key = QLabel(self)
+        self._key.setFixedWidth(int(key_width))
+        self._key.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self._key.setWordWrap(False)
+        self._key.setFont(make_font('fs12'))
+        self._key.setObjectName('textMuted')
+        self._value = QLabel(self)
+        self._value.setWordWrap(False)
+        self._value.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        row.addWidget(self._key, 0)
+        row.addWidget(self._value, 1)
+        self.setText(text)
+
+    def text(self):
+        '返回原始整串（与 QLabel.text() 同义，供测试与导出读取）。'
+        return self._text
+
+    def setText(self, text):
+        self._text = str(text)
+        if ': ' in self._text:
+            key, value = self._text.split(': ', 1)
+        else:
+            key, value = '', self._text
+        self._key.setText(key)
+        self._value.setText(value)
+
+    def setToolTip(self, tip):
+        '提示同时挂到整行与两列，避免子标签吃掉悬停提示。'
+        super().setToolTip(tip)
+        self._key.setToolTip(tip)
+        self._value.setToolTip(tip)
+
+
+class LabeledProgressBar(QWidget):
+    """进度条 + 外置百分比标签（QSS 无法把文字画到条槽之外）。
+
+    100% 时文字压在蓝块上对比度不足，故文字移出条外。对外保持
+    setRange / setValue / setVisible；setFormat 保留为兼容空操作。
+    条本体宽度单独用 setBarFixedWidth 指定，
+    总宽 = 条宽 + 间距 + 标签 40px。
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._bar = QProgressBar(self)
+        self._bar.setTextVisible(False)
+        self._label = QLabel('0%', self)
+        self._label.setObjectName('progressPercent')
+        self._label.setFixedWidth(40)
+        self._label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SPACING_PX['sp3'])
+        row.addWidget(self._bar, 1)
+        row.addWidget(self._label, 0)
+        self._bar.valueChanged.connect(self._sync_label)
+
+    @property
+    def bar(self):
+        return self._bar
+
+    def _sync_label(self, value):
+        self._label.setText('%d%%' % max(int(value), 0))
+
+    def setRange(self, lo, hi):
+        self._bar.setRange(int(lo), int(hi))
+
+    def setValue(self, value):
+        self._bar.setValue(int(value))
+
+    def setFormat(self, fmt):
+        '兼容旧 QProgressBar.setFormat；百分比恒由外置标签承担。'
+
+    def setBarFixedWidth(self, width):
+        self._bar.setFixedWidth(int(width))
 
 class FlowLayout(QLayout):
     """按控件自身 ``sizeHint`` 从左到右排列，放不下自动换行。

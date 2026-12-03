@@ -1,0 +1,87 @@
+{
+  "planId": "wp-a8ccfdea-48b1-49b4-b38f-418b3c207054",
+  "subtaskId": "T1",
+  "status": "done",
+  "phases": {
+    "execution": {
+      "steps": [
+        "读取方案定稿 reports/评审定稿-v2_0_0UI美化方案-2026-12-02.md 与既有修复报告，建立方案条目→实现落点映射",
+        "用 git diff 独立核对工作区相对 4355527 的真实改动（2 文件 +135 −8）",
+        "运行 scripts/ui_audit.py --platform windows --sizes 1024x640,1280x800 独立重跑几何审计",
+        "运行时构建样式表，核验箭头 PNG 落盘与 QSS 注入、font-size 禁令",
+        "比对 before/after 截图确认箭头与按钮缺陷已消除，落盘核验报告"
+      ],
+      "deviations": [
+        "未提交变更（工作区保持可回退），不改圆角/色板/卡片化等定稿冻结或范围外条目"
+      ]
+    },
+    "verification": {
+      "retrospective": {
+        "problems": [
+          "方案部分“修法”与既有令牌/字体/审计体系冲突（QSS font-*、另立色板、半径升级），照做会拆地基",
+          "QProxyStyle 自绘箭头在本项目失效且无 .qrc 链路，首次实现方向不可行"
+        ],
+        "detours": [
+          "首轮箭头按钮 20px/内距 26px 触发 16 条 A03（spinbox 内 QLineEdit 被压到 27px），收窄到 16px/18px 后归零"
+        ],
+        "resolutions": [
+          "逐条对照定稿裁决只施工 P1-1/P1-2 两条实证成立且未被否决的条目，其余列为不改项",
+          "改用 QPainter 运行时渲染 chevron 到 ui_glyphs/ 并以绝对路径注入 QSS，目录不可写则静默放弃"
+        ],
+        "prevention": [
+          "凡声明“按方案实施”必须逐条给出方案条目→代码落点→可复核证据的映射，未实施项显式列边界",
+          "QSS 相关改动前先跑几何审计，改后重跑并对比 warn 条数不得增加；禁在 QSS 写 font-*"
+        ]
+      }
+    },
+    "acceptance": [
+      {
+        "criterion": "A1",
+        "result": "pass",
+        "evidence": "git diff --stat 证实 2 文件 +135 −8（ui_theme.py +124、compare_analysis.py +19/−8）；方案 P1-1（输入控件箭头）与 P1-2（按钮拉满）均已落地：运行时 build_stylesheet 生成 5 条箭头规则、3 个 PNG 路径 all_exist=True，before_spin_zoom.png 仅两条框线 → after_spin_zoom.png 箭头可见；compare_analysis.py 7 个按钮统一 QSizePolicy.Maximum + Qt.AlignLeft。独立重跑 scripts/ui_audit.py --platform windows --sizes 1024x640,1280x800 得 pages=24 errors=0 warnings=10（仅 A11），exit=0，与基线一致；grep -c font-size radar_tool/ui_theme.py = 0，.qrc=0、:/icons=0，符合定稿 P0-1 禁令。未实施项（SectionCard/EmptyState/参数折叠/半径升级/图表6色）已在报告中显式列为定稿裁决或范围外，非遗漏。核验报告：reports/T1/T1-方案符合性核验-2026-12-02.md"
+      }
+    ],
+    "artifacts": [
+      {
+        "kind": "file",
+        "ref": "reports/T1/T1-方案符合性核验-2026-12-02.md"
+      },
+      {
+        "kind": "file",
+        "ref": "reports/T1/T1-UI修复报告.md"
+      },
+      {
+        "kind": "file",
+        "ref": "reports/T1/evidence/ui_audit_report.md"
+      },
+      {
+        "kind": "file",
+        "ref": "artifacts/ui_audit_t1v/report.md"
+      },
+      {
+        "kind": "file",
+        "ref": "reports/T1/evidence/after_spin_zoom.png"
+      },
+      {
+        "kind": "file",
+        "ref": "reports/T1/evidence/before_spin_zoom.png"
+      }
+    ],
+    "report": "判断：**是**——按方案中经实证成立且定稿允许施工的条目完成了 UI 优化（P1-1 输入控件箭头、P1-2 真值复核页按钮拉满），并保持 0 error / 10 warn 的几何审计基线。方案其余条目（三件套、参数折叠、半径 4→10/8、图表 6 色）经定稿裁决为冻结/否决/属重新设计，未改动，属有意边界。",
+    "departmentSummary": {
+      "keyResults": [
+        "按方案完成 2 项实证成立缺陷的 UI 修复：全应用 SpinBox/ComboBox 箭头恢复、真值复核页 7 个按钮不再被布局拉满",
+        "独立重跑几何审计 24 页×两档：0 error / 10 warn，与基线一致；QSS font-* 禁令保持 0"
+      ],
+      "keyInfo": [
+        "变更 2 文件 +135 −8：ui_theme.py 运行时渲染 chevron 注入 QSS，compare_analysis.py 用 QSizePolicy.Maximum + AlignLeft"
+      ],
+      "importantInfo": [
+        "方案其余条目（半径升级/色板/卡片化/参数折叠）为定稿冻结或否决项，本轮未动，不能宣称方案全量落地"
+      ],
+      "sources": [
+        "T1 工程研发专家"
+      ]
+    }
+  }
+}

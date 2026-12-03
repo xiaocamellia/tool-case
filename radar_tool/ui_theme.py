@@ -28,7 +28,7 @@ import re
 from string import Template
 
 from PyQt5.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt
-from PyQt5.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PyQt5.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (
     QAbstractButton,
     QAbstractSpinBox,
@@ -67,8 +67,8 @@ TOKENS_LIGHT = {
     'n200': '#E7ECF2',
     'n300': '#D2DAE3',
     'n400': '#AEB9C6',
-    'n500': '#8592A2',
-    'n600': '#5D6A78',
+    'n500': '#646E7C',
+    'n600': '#525D6A',
     'n700': '#47525F',
     'n800': '#2C353F',
     'n900': '#111820',
@@ -243,7 +243,127 @@ def get_tokens(theme='light'):
 
 def build_stylesheet(theme='light'):
     """用指定主题的令牌展开全局 QSS 模板。"""
-    return Template(MAIN_STYLESHEET_TEMPLATE).substitute(get_tokens(theme))
+    tokens = get_tokens(theme)
+    return Template(MAIN_STYLESHEET_TEMPLATE).substitute(tokens) + _input_arrow_css(tokens)
+
+
+# ==========================================================================
+# 输入控件箭头字形（QSS 只能 image: url(文件)，仓库没有 .qrc 链路）
+# ==========================================================================
+# 背景：一旦控件命中 QSS，绘制就走 QStyleSheetStyle，它**不会**回落到
+# Fusion 画 PE_IndicatorSpinUp/Down；而 QSS 又不支持 data URI，仓库也没有
+# .qrc。结果就是所有 SpinBox/ComboBox 只剩按钮框、没有箭头（2026-12-02
+# 样张实测：QProxyStyle 完全不被调用）。故运行时把箭头渲染成 2x PNG，
+# 再用绝对路径放进 QSS；目录不可写时静默放弃，不影响启动。
+
+_ARROW_GLYPH_CACHE: dict = {}
+
+
+def _arrow_glyph_dir():
+    """箭头 PNG 的落盘目录（用户数据目录优先，回退系统临时目录）。"""
+    candidates = []
+    try:
+        from .runtime_paths import get_user_data_dir
+        candidates.append(os.path.join(str(get_user_data_dir()), 'ui_glyphs'))
+    except Exception:
+        pass
+    import tempfile
+    candidates.append(os.path.join(tempfile.gettempdir(), 'radar_toolbox_ui_glyphs'))
+    for d in candidates:
+        try:
+            os.makedirs(d, exist_ok=True)
+            probe = os.path.join(d, '.w')
+            with open(probe, 'w', encoding='utf-8') as fh:
+                fh.write('1')
+            os.remove(probe)
+            return d
+        except Exception:
+            continue
+    return ''
+
+
+def _arrow_glyph(direction, color, out_dir):
+    """渲染一枚 20x20 抗锯齿 chevron PNG（QSS 按 10px 显示 = 2x 清晰度）。"""
+    key = (direction, color, out_dir)
+    cached = _ARROW_GLYPH_CACHE.get(key)
+    if cached:
+        return cached
+    name = 'chevron_%s_%s.png' % (direction, str(color).lstrip('#').lower())
+    target = os.path.join(out_dir, name)
+    if not os.path.exists(target):
+        pm = QPixmap(20, 20)
+        pm.fill(Qt.transparent)
+        painter = QPainter(pm)
+        try:
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            pen = QPen(QColor(color))
+            pen.setWidthF(3.0)
+            pen.setCapStyle(Qt.RoundCap)
+            pen.setJoinStyle(Qt.RoundJoin)
+            painter.setPen(pen)
+            cx, cy, half_w, half_h = 10.0, 10.5, 7.0, 4.0
+            if direction == 'up':
+                pts = [QPointF(cx - half_w, cy + half_h),
+                       QPointF(cx, cy - half_h),
+                       QPointF(cx + half_w, cy + half_h)]
+            else:
+                pts = [QPointF(cx - half_w, cy - half_h),
+                       QPointF(cx, cy + half_h),
+                       QPointF(cx + half_w, cy - half_h)]
+            painter.drawPolyline(QPolygonF(pts))
+        finally:
+            painter.end()
+        if not pm.save(target, 'PNG'):
+            return ''
+    url = target.replace('\\', '/')
+    _ARROW_GLYPH_CACHE[key] = url
+    return url
+
+
+def _input_arrow_css(tokens):
+    """给 SpinBox/ComboBox 补箭头：只在有 QApplication 时生效。"""
+    if QApplication.instance() is None:
+        return ''
+    out_dir = _arrow_glyph_dir()
+    if not out_dir:
+        return ''
+    try:
+        up = _arrow_glyph('up', tokens['n700'], out_dir)
+        down = _arrow_glyph('down', tokens['n700'], out_dir)
+    except Exception:
+        return ''
+    if not up or not down:
+        return ''
+    values = {
+        'up': up, 'down': down,
+        'line': tokens['n200'], 'hover': tokens['sHover'],
+        'r': tokens['r1'], 'w': tokens['iconMd'],
+    }
+    return """
+/* ---------- 输入控件箭头（运行时生成字形，见 _input_arrow_css） ---------- */
+QSpinBox, QDoubleSpinBox { padding-right: 18px; }
+QSpinBox::up-button, QDoubleSpinBox::up-button {
+    subcontrol-origin: border;
+    subcontrol-position: top right;
+    width: 16px; height: 13px;
+    border: none; border-left: 1px solid $line; background: transparent;
+    border-top-right-radius: $r;
+}
+QSpinBox::down-button, QDoubleSpinBox::down-button {
+    subcontrol-origin: border;
+    subcontrol-position: bottom right;
+    width: 16px; height: 13px;
+    border: none; border-left: 1px solid $line; background: transparent;
+    border-bottom-right-radius: $r;
+}
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
+QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover { background: $hover; }
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url($up); width: 10px; height: 10px; }
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url($down); width: 10px; height: 10px; }
+QComboBox::drop-down { width: 18px; border: none; background: transparent; }
+QComboBox::down-arrow { image: url($down); width: 10px; height: 10px; }
+""".replace('$line', values['line']).replace('$hover', values['hover']) \
+   .replace('$r', values['r']).replace('$up', values['up']).replace('$down', values['down'])
 
 #: 代码里（非 QSS）需要用到字号数值时走本表，避免面板出现魔法值。
 #: 键名为名义 px（与旧字阶同名）；QSS 不再声明任何 font-*，
@@ -391,6 +511,7 @@ QLabel#resultCardTitle { color: $n900; }
 /* 结果区主标题（例如“校验结果摘要”）：字阶与页标题一致，但语义属于结果。 */
 QLabel#resultHeadline { color: $n900; }
 QLabel#pageSubtitle { color: $n600; }
+QFrame#footerSep { background: $n200; border: none; }
 
 /* ---------- §4.3 组框 / 卡头 ---------- */
 /* ---------- §4.3 组框 / 卡头（密度 token：标题带 16、内距 8/12/16） ---------- */
@@ -675,12 +796,15 @@ QStatusBar QLabel#statusTask { color: $primary; padding: 0 $sp3; }
 QProgressBar {
     border: none;
     background: $n200;
-    border-radius: $r1;
-    max-height: $sp3;
+    border-radius: $r2;
+    min-height: $sp6;
+    max-height: $sp6;
     text-align: center;
-        color: $n600;
+    color: $n700;
 }
-QProgressBar::chunk { background: $primary; border-radius: $r1; }
+QProgressBar:disabled { background: $n100; color: $textDisabled; }
+QProgressBar::chunk { background: $primary; border-radius: $r2; }
+QProgressBar::chunk:disabled { background: $n300; }
 
 /* ---------- §4 浮层：菜单 / 提示 / 对话框 ---------- */
 QMenu {
@@ -818,6 +942,7 @@ QLabel#textMuted[tone="primary"] { color: $primaryText; }
 QLabel#textMuted[tone="muted"] { color: $n500; }
 QLabel#textHint { color: $n500; }
 QLabel#textStrong { color: $n800; }
+QLabel#progressPercent { color: $n700; }
 /* 语义文字色：供状态标签使用，避免面板里再写 color: #RRGGBB */
 QLabel#textPrimary { color: $primaryText; }
 QLabel#textSuccess { color: $successText; }
@@ -867,6 +992,11 @@ QLabel#summaryTile {
     padding: $sp2;
     color: $n800;
 }
+/* 统计卡四态（评审 P1-2）：等待灰 / 处理中蓝 / 成功绿 / 失败红 */
+QLabel#summaryTile[tone="idle"]    { background: $sInset;   color: $n600; border-color: $n200; }
+QLabel#summaryTile[tone="running"] { background: $primaryBg; color: $primaryText; border-color: $primaryBorder; }
+QLabel#summaryTile[tone="success"] { background: $successBg; color: $successText; border-color: $successBorder; }
+QLabel#summaryTile[tone="danger"]  { background: $dangerBg;  color: $dangerText;  border-color: $dangerBorder; }
 QLabel#statusBadge {
     background: $n100; color: $n600;
     border: 1px solid $n200; border-radius: $r2;
@@ -997,7 +1127,7 @@ QFrame#toolCard {
 /* 卡片 hover：一级反馈，只换边框/底色台阶，不改尺寸、不加投影 */
 QFrame#toolCard:hover {
     border-color: $primaryBorder;
-    background: $sPanel;
+    background: $sHover;   /* 评审 P1-2：仅换边框反馈太弱，补浅底台阶 */
 }
 QFrame#toolCard[pressed="true"] {
     border-color: $primary;

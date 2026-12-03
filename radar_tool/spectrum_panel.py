@@ -34,7 +34,7 @@ from .errors import ValidationError, safe_exception_message
 from .logger import get_logger
 from .plotting import export_figure
 from .ui_layout import (
-    ResponsiveSplitMixin, flow_row, hug_list_height,
+    ResponsiveSplitMixin, bounded_scroll, flow_row, hug_list_height,
     limit_input_widths, make_chart_toolbar, sync_form_label_width,
 )
 from .ui_theme import (
@@ -76,6 +76,22 @@ def _load_dataset_payload(filepath: str) -> dict:
 # ==========================================================================
 # 后台计算 Worker
 # ==========================================================================
+
+
+
+def _empty_axes(fig, canvas, message='暂无结果 · 请先加载数据并分析'):
+    """空态画布：隐藏刻度与边框 + 居中提示（评审 P1-1）。
+
+    只 fig.clear() 时 matplotlib 会画 0.0~1.0 占位刻度，容易被误读成已有数据。
+    """
+    ax = fig.add_subplot(111)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    ax.text(0.5, 0.5, message, ha='center', va='center', transform=ax.transAxes,
+            color='#8592A2', fontsize=12)
+    canvas.draw_idle()
 
 class SpectrumComputeWorker(QObject):
     """在后台线程执行一组频谱/时频分析请求。"""
@@ -258,9 +274,7 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
         self._apply_responsive_split()
 
     def _create_control_area(self) -> QWidget:
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QScrollArea.NoFrame)
+        # A11 归零：配置栏统一走 bounded_scroll（boundedPane）。
         container = QWidget()
         layout = QVBoxLayout(container)
         layout.setContentsMargins(4, 4, 8, 4)
@@ -271,8 +285,8 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
         layout.addWidget(self._group_method_params())
         layout.addWidget(self._group_advice())
         layout.addStretch(1)
-        scroll.setWidget(container)
-        return scroll
+        return bounded_scroll(container,
+                              horizontal_policy=Qt.ScrollBarAlwaysOff)
 
     def _group_dataset(self) -> QGroupBox:
         box = QGroupBox('数据源')
@@ -300,8 +314,10 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
 
         self.list_columns = QListWidget()
         self.list_columns.setSelectionMode(QAbstractItemView.SingleSelection)
-        if hasattr(self.list_columns, 'setPlaceholderText'):
-            self.list_columns.setPlaceholderText('加载数据后选择要分析的列')
+        # 空态用列表上方的提示标签（不往列表里塞假数据行——那会被当真实列选中）
+        self.lbl_columns_hint = QLabel('尚未加载数据 · 加载后在此选择分析列')
+        self.lbl_columns_hint.setObjectName('textHint')
+        lay.addWidget(self.lbl_columns_hint)
         hug_list_height(self.list_columns, empty_h=88, min_h=88)
         self.list_columns.itemSelectionChanged.connect(self._on_column_changed)
         lay.addWidget(self.list_columns)
@@ -504,6 +520,7 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
             page_lay.addWidget(canvas, 1)
             self._figures[key] = fig
             self._canvases[key] = canvas
+            _empty_axes(fig, canvas)
             self.result_tabs.addTab(page, label)
 
         self.table_peaks = QTableWidget(0, 4)
@@ -561,11 +578,13 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
         self._dataset_label = payload['label']
         self._results = {}
         self.list_columns.clear()
+        self.lbl_columns_hint.setVisible(True)
         self.combo_time_col.clear()
         self.combo_time_col.addItem('（无 — 按序号均匀采样）', '')
         for name, values in self._columns:
             self.list_columns.addItem(f'{name}  ({len(values)} 点)')
             self.combo_time_col.addItem(name, name)
+        self.lbl_columns_hint.setVisible(not self._columns)
         self.lbl_dataset.setText(
             f"已加载「{payload['label']}」· {len(self._columns)} 列"
         )

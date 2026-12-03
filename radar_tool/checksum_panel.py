@@ -165,6 +165,7 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
         self.data_edit = QTextEdit()
         self.data_edit.setAcceptRichText(False)
         self.data_edit.setPlaceholderText(
+            "示例（支持四种进制与文本，任选一种输入）：\n"
             "十六进制: 01 02 A0 FF 或 0102A0FF\n"
             "十进制: 1 2 160 255\n"
             "八进制: 01 02 0240 0377\n"
@@ -277,6 +278,9 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
         self.hex_dump = QTextEdit()
         self.hex_dump.setReadOnly(True)
         self.hex_dump.setMaximumHeight(160)
+        # 评审 P1-1：空态时整块 HEX 大面积浅灰留白，默认收起，算完再显示
+        self.hex_dump.setVisible(False)
+        self.hex_dump_label.setVisible(False)
         result_layout.addWidget(self.hex_dump)
 
         self.int_label = QLabel("整数值: —")
@@ -388,6 +392,8 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
             else:
                 label.setText(format_output(result.checksum, base))
                 label.setFont(make_font('fs13'))
+        self.hex_dump.setVisible(True)
+        self.hex_dump_label.setVisible(True)
         self.hex_dump.setPlainText(result.hex_data)
         self.int_label.setText(f"整数值: {result.checksum_int} (0x{result.checksum_int:X})")
 
@@ -395,6 +401,8 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
         self.data_edit.clear()
         self._result = None
         self.result_summary.setText("尚未计算")
+        self.hex_dump.setVisible(False)
+        self.hex_dump_label.setVisible(False)
         for label in self.output_labels.values():
             label.setText("—")
             label.setFont(make_font('fs13'))

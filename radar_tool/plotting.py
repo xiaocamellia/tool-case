@@ -309,6 +309,9 @@ class MatplotlibCanvas(FigureCanvas):
         super().__init__(self.figure)
         self.setParent(parent)
         self.figure.tight_layout(pad=1.2)
+        # 初始态即空态：否则 matplotlib 会画出 0.0~1.0 占位刻度，
+        # 被误读成"已有数据"（评审 P0#1）。
+        mark_empty(self)
 
     def resizeEvent(self, event):
         """画布尺寸变化后重排边距，避免刻度标签贴边被裁（实测顶格 "2.0" 显示为 ".0"）。"""
@@ -375,9 +378,27 @@ class MatplotlibCanvas(FigureCanvas):
         return (self._sharex, self._sharey)
 
     def clear_all_axes(self):
-        for ax in self._axes_list:
-            ax.clear()
+        mark_empty(self)
 
+
+def mark_empty(canvas, message='暂无数据 · 请先加载数据集'):
+    """把画布置为空态：隐藏刻度与边框 + 居中提示。
+
+    只 ax.clear() 时 matplotlib 会保留默认 0.0~1.0 刻度，容易被误读成
+    "已经有数据、只是很小"。空态必须显式去掉坐标轴（评审报告 P0#1）。
+    """
+    axes_list = list(getattr(canvas, 'axes_list', None) or [getattr(canvas, 'axes', None)])
+    for ax in axes_list:
+        if ax is None:
+            continue
+        ax.clear()
+        ax.set_xticks([])
+        ax.set_yticks([])
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+        ax.text(0.5, 0.5, message, ha='center', va='center',
+                transform=ax.transAxes, color='#8592A2', fontsize=12)
+    canvas.draw_idle()
 
 class PlotLinker:
     """跨 Figure 页签同步 xlim/ylim（联动开/关可选）。

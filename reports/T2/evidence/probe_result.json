@@ -1,0 +1,293 @@
+{
+ "H2": {
+  "unique_labels": 131,
+  "over_220": [
+   [
+    294,
+    "对比当前 design/calibrated"
+   ],
+   [
+    281,
+    "\\U0001f5bc\\ufe0f 添加截图"
+   ]
+  ],
+  "over_220_count": 2,
+  "top10": [
+   [
+    294,
+    "对比当前 design/calibrated"
+   ],
+   [
+    281,
+    "\\U0001f5bc\\ufe0f 添加截图"
+   ],
+   [
+    151,
+    "\\u2716 移除选中"
+   ],
+   [
+    138,
+    "加载导出结果到数据集"
+   ],
+   [
+    125,
+    "第 2 步：精对齐"
+   ],
+   [
+    125,
+    "第 1 步：粗对齐"
+   ],
+   [
+    125,
+    "用平均差值一键填充"
+   ],
+   [
+    125,
+    "D8 环路闭合自检"
+   ],
+   [
+    112,
+    "D9 限值符合性"
+   ],
+   [
+    99,
+    "预览已加载数据"
+   ]
+  ],
+  "width_10_cjk": 138,
+  "chars_fit_220": 15.94,
+  "ctrlMaxW": 320
+ },
+ "H2_ast": {
+  "QComboBox": {
+   "n": 9,
+   "sites": [
+    "array_designer.py:106",
+    "array_designer.py:204",
+    "calc_ui.py:250",
+    "calc_ui.py:264",
+    "calc_ui.py:270",
+    "calc_ui.py:384",
+    "calc_ui.py:394",
+    "calc_ui.py:406",
+    "calc_ui.py:704"
+   ]
+  },
+  "QSpinBox": {
+   "n": 2,
+   "sites": [
+    "array_designer.py:119",
+    "calc_ui.py:401"
+   ]
+  },
+  "QDoubleSpinBox": {
+   "n": 8,
+   "sites": [
+    "array_designer.py:130",
+    "array_designer.py:140",
+    "calc_ui.py:380",
+    "calc_ui.py:390",
+    "calc_ui.py:490",
+    "calc_ui.py:595",
+    "calc_ui.py:698",
+    "calc_ui.py:1009"
+   ]
+  },
+  "QLineEdit": {
+   "n": 7,
+   "sites": [
+    "array_designer.py:197",
+    "calc_ui.py:258",
+    "coord_ledger_panel.py:128",
+    "dat2txt_panel.py:204",
+    "dat2txt_panel.py:211",
+    "visualization_panel.py:497",
+    "visualization_panel.py:503"
+   ]
+  },
+  "QListWidget": {
+   "n": 1,
+   "sites": [
+    "calc_ui.py:72"
+   ]
+  },
+  "QWidget": {
+   "n": 2,
+   "sites": [
+    "checksum_panel.py:122",
+    "format_conversion_panel.py:183"
+   ]
+  },
+  "unresolved": {
+   "n": 11,
+   "sites": [
+    "compare_analysis.py:204",
+    "compare_analysis.py:215",
+    "compare_analysis.py:226",
+    "compare_analysis.py:237",
+    "compare_analysis.py:288",
+    "compare_analysis.py:332",
+    "compare_analysis.py:534",
+    "compare_analysis.py:580",
+    "ui_layout.py:193",
+    "ui_layout.py:203",
+    "ui_theme.py:1348"
+   ]
+  },
+  "QFrame": {
+   "n": 2,
+   "sites": [
+    "exp_recorder.py:359",
+    "main_window.py:329"
+   ]
+  }
+ },
+ "H3": [
+  {
+   "tag": "r4_m0",
+   "radius": 4,
+   "margin": 0,
+   "mask": false,
+   "corner_child_px": 121,
+   "theory_uncovered_px": 3.43,
+   "corner_pixels": [
+    [
+     0,
+     0,
+     "#f7f7f7"
+    ],
+    [
+     1,
+     1,
+     "#2b2b2b"
+    ],
+    [
+     2,
+     2,
+     "#2b2b2b"
+    ],
+    [
+     4,
+     4,
+     "#2b2b2b"
+    ],
+    [
+     8,
+     8,
+     "#2b2b2b"
+    ]
+   ]
+  },
+  {
+   "tag": "r10_m0",
+   "radius": 10,
+   "margin": 0,
+   "mask": false,
+   "corner_child_px": 121,
+   "theory_uncovered_px": 21.46,
+   "corner_pixels": [
+    [
+     0,
+     0,
+     "#f7f7f7"
+    ],
+    [
+     1,
+     1,
+     "#2b2b2b"
+    ],
+    [
+     2,
+     2,
+     "#2b2b2b"
+    ],
+    [
+     4,
+     4,
+     "#2b2b2b"
+    ],
+    [
+     8,
+     8,
+     "#2b2b2b"
+    ]
+   ]
+  },
+  {
+   "tag": "r10_m16",
+   "radius": 10,
+   "margin": 16,
+   "mask": false,
+   "corner_child_px": 0,
+   "theory_uncovered_px": 21.46,
+   "corner_pixels": [
+    [
+     0,
+     0,
+     "#f7f7f7"
+    ],
+    [
+     1,
+     1,
+     "#f7f7f7"
+    ],
+    [
+     2,
+     2,
+     "#f7f7f7"
+    ],
+    [
+     4,
+     4,
+     "#f7f7f7"
+    ],
+    [
+     8,
+     8,
+     "#f7f7f7"
+    ]
+   ]
+  },
+  {
+   "tag": "r10_m0_mask",
+   "radius": 10,
+   "margin": 0,
+   "mask": true,
+   "corner_child_px": 121,
+   "theory_uncovered_px": 21.46,
+   "corner_pixels": [
+    [
+     0,
+     0,
+     "#f7f7f7"
+    ],
+    [
+     1,
+     1,
+     "#2b2b2b"
+    ],
+    [
+     2,
+     2,
+     "#2b2b2b"
+    ],
+    [
+     4,
+     4,
+     "#2b2b2b"
+    ],
+    [
+     8,
+     8,
+     "#2b2b2b"
+    ]
+   ]
+  },
+  {
+   "tag": "mask_jagged",
+   "radius": 10,
+   "corner_mismatch_px": 75,
+   "corner_area": 400
+  }
+ ]
+}

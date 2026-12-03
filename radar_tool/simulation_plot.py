@@ -79,11 +79,12 @@ class SimulationPlotMixin:
                 arrow_length_ratio=0.15,
                 label=f"目标{idx + 1} θ={theta}°, φ={phi}°")
 
-        # 坐标轴标注
-        ax.set_xlabel("X (法线)", labelpad=8)
-        ax.set_ylabel("Y (右)", labelpad=8)
-        ax.set_zlabel("Z (上)", labelpad=8)
-        ax.set_title("阵列布局 (3D) - 右手坐标系")
+        # 坐标轴标注（评审 P1-4）：轴标题过长会被 3D 投影裁断（曾显示成「X (公…」），
+        # 故轴只留 X/Y/Z，朝向说明移入标题，刻度与标题之间靠 labelpad 留白。
+        ax.set_xlabel("X", labelpad=10)
+        ax.set_ylabel("Y", labelpad=10)
+        ax.set_zlabel("Z", labelpad=10)
+        ax.set_title("阵列布局 (3D) · 右手系（X 法线 / Y 右 / Z 上）")
 
         # 设置坐标范围
         max_span = max(y_span, z_span, 0.15)

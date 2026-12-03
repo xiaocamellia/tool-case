@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import (
     QTableWidgetItem, QHeaderView, QCheckBox
 )
 from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QColor
 
 from matplotlib.backends.backend_qt5agg import (
     FigureCanvasQTAgg as FigureCanvas,
@@ -23,7 +24,7 @@ from matplotlib.backends.backend_qt5agg import (
 from matplotlib.figure import Figure
 
 from .ui_theme import (
-    CHART_COLORS, make_font, repolish, set_button_icon, set_prop, set_variant,
+    CHART_COLORS, TOKENS, make_font, repolish, set_button_icon, set_prop, set_variant,
     style_primary_button,
 )
 from .ui_layout import (
@@ -198,6 +199,16 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
         self.edit_freq_custom.hide()
         ctrl_layout.addWidget(self.edit_freq_custom)
 
+        # 自定义频率单位选择（Hz / MHz / GHz），与数值框配套显示
+        self.combo_freq_unit = QComboBox()
+        self.combo_freq_unit.addItems(['Hz', 'MHz', 'GHz'])
+        self.combo_freq_unit.setCurrentIndex(2)
+        self.combo_freq_unit.setMaximumWidth(96)
+        self._freq_unit_index = 2
+        self.combo_freq_unit.currentIndexChanged.connect(self._on_freq_unit_change)
+        self.combo_freq_unit.hide()
+        ctrl_layout.addWidget(self.combo_freq_unit)
+
         self.combo_weight = QComboBox()
         self.combo_weight.addItems(['均匀加权', '余弦加权', '汉明加权', '切比雪夫近似（副瓣约束暂未实现）'])
         self.combo_weight.setMaximumWidth(240)
@@ -309,7 +320,8 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
         _mheader.setSectionResizeMode(2, QHeaderView.Stretch)
         _mheader.setMinimumSectionSize(72)
         self.metrics_text.verticalHeader().setVisible(False)
-        self.metrics_text.verticalHeader().setDefaultSectionSize(26)
+        # 评审 P1-3：行高 26 → 32，数值与说明不再挤在一行
+        self.metrics_text.verticalHeader().setDefaultSectionSize(32)
         self.metrics_text.setAlternatingRowColors(True)
         self.metrics_text.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.metrics_text.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -351,11 +363,42 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
         super().resizeEvent(event)
         self._apply_responsive_split()
 
+    def _freq_unit_factor(self, index=None):
+        """单位下拉框 → Hz 换算系数。"""
+        idx = self.combo_freq_unit.currentIndex() if index is None else index
+        return (1.0, 1e6, 1e9)[max(0, min(2, int(idx)))]
+
     def _get_freq(self):
         idx = self.combo_freq.currentIndex()
         if idx < 4:
             return [10e9, 2.4e9, 5.8e9, 1e9][idx]
-        return self._parse_custom_freq(self.edit_freq_custom.text())
+        text = str(self.edit_freq_custom.text()).strip().replace(',', '').replace(' ', '')
+        if not text:
+            raise ValueError('频率不能为空')
+        if re.search(r'(?i)(ghz|mhz|khz|hz|g|m|k)$', text):
+            return self._parse_custom_freq(text)
+        try:
+            value = float(text)
+        except ValueError:
+            raise ValueError('频率必须是数值')
+        freq = value * self._freq_unit_factor()
+        if not math.isfinite(freq) or freq <= 0:
+            raise ValueError('频率必须是大于 0 的有限数值')
+        return freq
+
+    def _on_freq_unit_change(self, *args):
+        """单位切换时换算显示值，保证物理频率不变。"""
+        try:
+            value = float(str(self.edit_freq_custom.text()).strip().replace(',', ''))
+        except ValueError:
+            self._freq_unit_index = self.combo_freq_unit.currentIndex()
+            return
+        old_factor = self._freq_unit_factor(self._freq_unit_index)
+        new_factor = self._freq_unit_factor()
+        self._freq_unit_index = self.combo_freq_unit.currentIndex()
+        if old_factor and new_factor and old_factor != new_factor:
+            self.edit_freq_custom.setText('%g' % (value * old_factor / new_factor))
+        self._on_freq_change()
 
     @staticmethod
     def _parse_custom_freq(text):
@@ -381,6 +424,7 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
     def _on_freq_change(self, *args):
         is_custom = self.combo_freq.currentIndex() == self.combo_freq.count() - 1
         self.edit_freq_custom.setVisible(is_custom)
+        self.combo_freq_unit.setVisible(is_custom)
         try:
             self.fc = self._get_freq()
         except ValueError as exc:
@@ -793,8 +837,9 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
             ax.axhline(max_g - 3, color=CHART_COLORS[2], linestyle=(0, (4, 3)),
                        linewidth=1.2, alpha=0.9, label='-3 dB')
 
-            ax.set_xlabel(label, fontsize=10)
-            ax.set_ylabel('归一化增益 (dB)', fontsize=10)
+            # 评审 P1-2：Y 轴标题与 0 / -50 刻度贴在一起，labelpad 拉开
+            ax.set_xlabel(label, fontsize=10, labelpad=8)
+            ax.set_ylabel('归一化增益 (dB)', fontsize=10, labelpad=12)
             ax.set_title('阵列方向图', fontsize=12, fontweight='bold')
             ax.grid(True, linestyle='--', alpha=0.3)
             ax.set_xlim(-90, 90)
@@ -884,6 +929,9 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
                     item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 else:
                     item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                if column == 2:
+                    # 说明列降一档文字色（评审 P1-3）：与数值列拉开层级
+                    item.setForeground(QColor(TOKENS['n600']))
                 table.setItem(row_index, column, item)
         # 栅瓣状态用右下角徽章表达（不用 emoji 染色）
         self._grating_tone = warning_tone
@@ -916,10 +964,11 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
             )
             for column, text in enumerate(values):
                 item = QTableWidgetItem(text)
-                # V2 §4.6 数值列必须等宽 + 右对齐。中文字体下 "-0.052" 占 68px，
-                # 而 84px 列减去左右各 10px padding 只剩 64px 内容区，会被 Qt
-                # elide 成 "-0...."；等宽字体下同样内容约 42px，可完整显示。
-                item.setFont(make_font('fs13', mono=True))
+                # 全局字体规范 §2.5：西文/数字 Segoe UI 领排——表头、右侧指标表、
+                # 自定义坐标对话框均用 FONT_UI，此表曾独用等宽（Cascadia Mono
+                # 斜杠零）与全页字体割裂，即用户反馈的"字体很奇怪"。
+                # 列宽已改 ResizeToContents 自适应，无需等宽字体防 elide。
+                item.setFont(make_font('fs12'))
                 item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 self.table.setItem(i, column, item)
         self.table.blockSignals(False)
@@ -1011,6 +1060,7 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
         btn_layout.addWidget(btn_add)
 
         btn_remove = QPushButton('删除选中')
+        set_variant(btn_remove, 'danger')
         set_button_icon(btn_remove, 'delete')
         btn_remove.clicked.connect(self._custom_remove_row)
         btn_layout.addWidget(btn_remove)

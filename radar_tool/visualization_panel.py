@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import (
     QPushButton, QFileDialog, QLabel, QSpinBox, QListWidget,
     QListWidgetItem, QGroupBox, QTextEdit,
     QCheckBox, QTabWidget, QComboBox, QLineEdit,
-    QMessageBox, QAbstractItemView, QScrollArea, QSizePolicy, QStackedWidget, QTableView,
+    QMessageBox, QAbstractItemView, QSizePolicy, QStackedWidget, QTableView,
     QDialog, QDialogButtonBox, QFormLayout,
 )
 from PyQt5.QtCore import QObject, QPoint, QSize, Qt, QThread, pyqtSignal
@@ -29,13 +29,15 @@ from .plotting import (
     PLOT_LINKER,
     apply_figure_size, compact_series_label, default_export_basename,
     paper_style, scaled_size_for_width,
+    mark_empty,
     style_axis_ticks, style_axes_legend, ui_style,
 )
 from .ui_theme import (
     SPACING_PX, make_font, set_button_icon, set_variant,
 )
 from .ui_layout import (
-    ResponsiveSplitMixin, flow_row, hug_list_height, make_chart_toolbar, set_elided_text,
+    ResponsiveSplitMixin, bounded_scroll, flow_row, hug_list_height,
+    make_chart_toolbar, set_elided_text,
 )
 from .error_ui import handle_ui_exception
 from .errors import ExportError, safe_exception_message
@@ -430,8 +432,10 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
 
         self.list_datasets = QListWidget()
         self.list_datasets.setMinimumHeight(72)
-        if hasattr(self.list_datasets, 'setPlaceholderText'):
-            self.list_datasets.setPlaceholderText('加载数据集后在此选择')
+        # Qt5 的 QListWidget 没有 setPlaceholderText，空列表必须放一条禁用占位项，
+        # 否则用户分不清"没加载"和"加载失败"（评审 P1-3）。
+        self._DATASET_PLACEHOLDER = '暂无数据集，请先加载数据'
+        self._show_dataset_placeholder()
         hug_list_height(self.list_datasets)
         self.list_datasets.currentRowChanged.connect(self.on_dataset_selected)
         dataset_layout.addWidget(self.list_datasets)
@@ -481,9 +485,11 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         self.combo_filter_col.currentIndexChanged.connect(self.on_filter_col_changed)
         self.lbl_total_rows = QLabel('共 0 行')
         self.lbl_total_rows.setObjectName('textMuted')
+        # 对齐修复：过滤列下拉原先跨 1..2 列，右边缘正好压在「结束」标签上，
+        # 与上下两行输入框都不齐。改为占满控件区（1..3），右边缘与结束/最大值一致；
+        # 「共 N 行」下沉到按钮行最右，避免挤在控件行里破坏列宽。
         grid.addWidget(self._form_label('过滤列'), 1, 0)
-        grid.addWidget(self.combo_filter_col, 1, 1, 1, 2)
-        grid.addWidget(self.lbl_total_rows, 1, 3, Qt.AlignRight | Qt.AlignVCenter)
+        grid.addWidget(self.combo_filter_col, 1, 1, 1, 3)
 
         self.edit_filter_min = QLineEdit()
         self.edit_filter_min.setPlaceholderText('不限制')
@@ -518,10 +524,14 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         set_button_icon(self.btn_clear_filter, 'clear')
         set_variant(self.btn_clear_filter, 'secondary')
 
+        # 按钮行与控件列（第 1 列）左对齐；用流式布局，窄栏自动换行而不顶宽整栏
+        # （否则左栏内容最小宽 470px > 视口，审计 A02 静默裁切）。
         grid.addWidget(flow_row([
             self.btn_save_range, self.btn_refresh_plot,
             self.btn_apply_filter, self.btn_clear_filter,
-        ]), 3, 0, 1, 4)
+        ]), 3, 1, 1, 3)
+        # 行数徽标单独一行右对齐：不占按钮行宽度，也不压上面控件行的列宽。
+        grid.addWidget(self.lbl_total_rows, 4, 1, 1, 3, Qt.AlignRight | Qt.AlignVCenter)
 
         layout.addWidget(range_group)
 
@@ -575,7 +585,8 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         self.btn_remove_selected = QPushButton('移除选中')
         self.btn_remove_selected.clicked.connect(self.remove_selected_plot_item)
         set_button_icon(self.btn_remove_selected, 'delete')
-        set_variant(self.btn_remove_selected, 'secondary')
+        # 危险操作四档统一：移除已加入绘图的曲线会丢结果，归入 danger
+        set_variant(self.btn_remove_selected, 'danger')
 
         self.btn_clear_all_plots = QPushButton('清空全部')
         self.btn_clear_all_plots.clicked.connect(self.clear_all_plot_items)
@@ -592,12 +603,8 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         self._left_layout = layout
 
         # 侧栏滚动：窗口纵向不足时滚动而非压叠（最小尺寸以下会互相覆盖绘制）。
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QScrollArea.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll.setWidget(widget)
-        return scroll
+        # A11 归零：统一走 bounded_scroll（boundedPane），不再手写 QScrollArea。
+        return bounded_scroll(widget, horizontal_policy=Qt.ScrollBarAlwaysOff)
 
 
     def _create_right_panel(self):
@@ -1167,6 +1174,11 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
     def _refresh_dataset_list(self):
         self.list_datasets.blockSignals(True)
         self.list_datasets.clear()
+        if not self.datasets:
+            # 无数据集时才放占位项，避免与真实条目混排
+            self.list_datasets.blockSignals(False)
+            self._show_dataset_placeholder()
+            self.list_datasets.blockSignals(True)
         active_row = -1
         for row, dataset_id in enumerate(sorted(self.datasets.keys())):
             dataset = self.datasets[dataset_id]
@@ -1234,6 +1246,15 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         logger.info(f'激活数据集: id={dataset_id}, "{dataset.label}", {n_rows}行×{n_cols}列')
         self.main_window.status_label.setText(f'当前数据集: {dataset.label} ({n_rows} 行 × {n_cols} 列)')
 
+
+    def _show_dataset_placeholder(self):
+        """空列表时插入一条不可选中的占位项。"""
+        if self.list_datasets.count() > 0:
+            return
+        item = QListWidgetItem(self._DATASET_PLACEHOLDER)
+        item.setFlags(Qt.NoItemFlags)
+        item.setForeground(QColor('#8592A2'))
+        self.list_datasets.addItem(item)
 
     def on_dataset_selected(self, row):
         dataset_ids = sorted(self.datasets.keys())
@@ -1324,14 +1345,14 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
             self.data_filepath = ''
             self.col_filepath = ''
             self.list_datasets.clear()
+            self._show_dataset_placeholder()
             self.list_columns.clear()
             self.combo_filter_col.clear()
             self.lbl_data_file.setText('未加载')
             self.lbl_total_rows.setText('共 0 行')
             for view in self.plot_views.values():
                 view.txt_stats.clear()
-                view.canvas.axes.clear()
-                view.canvas.draw()
+                mark_empty(view.canvas)
             logger.info('数据集已全部清空 (移除最后一个数据集)')
 
         self._update_plot_list()
@@ -1371,14 +1392,14 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         self.plot_items.clear()
         self._update_plot_list()
         self.list_datasets.clear()
+        self._show_dataset_placeholder()
         self.list_columns.clear()
         self.combo_filter_col.clear()
         self.lbl_data_file.setText('未加载')
         self.lbl_total_rows.setText('共 0 行')
         for view in self.plot_views.values():
             view.txt_stats.clear()
-            view.canvas.axes.clear()
-            view.canvas.draw()
+            mark_empty(view.canvas)
         logger.info(f'用户操作: 清空全部数据集 (共移除 {n} 个)')
         self.main_window.status_label.setText('已清空全部数据集')
 
@@ -1595,8 +1616,7 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         self._update_plot_list()
         view = self._get_current_plot_view()
         if view is not None:
-            view.canvas.axes.clear()
-            view.canvas.draw()
+            mark_empty(view.canvas)
             view.txt_stats.setText('(无数据)')
         logger.info(f'用户操作: 清空当前图绘图项 ({n} 个)')
 
@@ -1721,10 +1741,7 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         if has_items:
             self.plot_data()
         else:
-            for a in (current_view.canvas.axes_list or [current_view.canvas.axes]):
-                if a is not None:
-                    a.clear()
-            current_view.canvas.draw()
+            mark_empty(current_view.canvas)
             current_view.txt_stats.setText('(无数据)')
         logger.info(f'用户操作: 清除叠加：{current_view.name}')
         self.main_window.status_label.setText('已重新绘制当前对比曲线')

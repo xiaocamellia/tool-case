@@ -63,13 +63,15 @@ from .export_safety import (
 from .logger import get_logger
 from .plotting import export_figure
 from .ui_theme import (
-    CHART_COLORS, TOKENS, set_button_icon, set_prop, style_primary_button, style_warning_button, SPACING_PX, SIZES_PX,
+    CHART_COLORS, TOKENS, set_button_icon, set_prop, set_variant,
+    style_primary_button, style_warning_button, SPACING_PX, SIZES_PX,
 )
 from .ui_layout import (
-    ResponsiveSplitMixin, fit_columns_to_content,
+    FlowLayout, ResponsiveSplitMixin, bounded_scroll, fit_columns_to_content,
     fill_tooltip, make_chart_toolbar, set_table_height, sync_form_label_width,
 )
 from .ui_result_card import KpiCard
+from . import fmt
 from .fmt import count, delta, num, num_fixed
 
 logger = get_logger('calibration_panel')
@@ -242,48 +244,60 @@ class CalibrationPanel(QWidget, ResponsiveSplitMixin):
         sync_form_label_width(self)
 
     def _create_parameter_area(self):
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll.setMinimumWidth(390)
+        # A11 归零：配置栏统一走 bounded_scroll（boundedPane）。
         container = QWidget()
         layout = QVBoxLayout(container)
         layout.setContentsMargins(4, 4, 8, 4)
 
         profile_group = QGroupBox('批次参数库')
         profile_layout = QGridLayout(profile_group)
+        profile_layout.setHorizontalSpacing(SPACING_PX['sp2'])
+        profile_layout.setVerticalSpacing(SPACING_PX['sp2'])
+        profile_layout.setColumnStretch(1, 1)
+
         profile_layout.addWidget(QLabel('已保存配置:'), 0, 0)
         self.profile_combo = QComboBox()
         self.profile_combo.currentIndexChanged.connect(self._on_profile_changed)
         profile_layout.addWidget(self.profile_combo, 0, 1, 1, 3)
 
+        profile_layout.addWidget(QLabel('批次名称:'), 1, 0)
+        self.edit_profile_name = QLineEdit()
+        self.edit_profile_name.setPlaceholderText('例如：2026-08 暗室 A01')
+        profile_layout.addWidget(self.edit_profile_name, 1, 1, 1, 3)
+
+        # 布局评审：4 个操作按钮原先夹在「已保存配置」与「批次名称」两行输入之间，
+        # 视觉上把一张表单劈成两段。改为输入在前、操作集中到最后一行并与控件列对齐。
+        # 2×2 按钮块：与控件列对齐，四颗按钮等宽排布，窄栏下也不会把整栏顶宽（审计 A02）。
+        profile_actions_widget = QWidget()
+        profile_actions = QGridLayout(profile_actions_widget)
+        profile_actions.setContentsMargins(0, 0, 0, 0)
+        profile_actions.setHorizontalSpacing(SPACING_PX['sp2'])
+        profile_actions.setVerticalSpacing(SPACING_PX['sp2'])
         self.btn_new_profile = QPushButton('新建')
         set_button_icon(self.btn_new_profile, 'add')
         set_prop(self.btn_new_profile, 'compact', 'true')
         self.btn_new_profile.clicked.connect(self._new_profile)
-        profile_layout.addWidget(self.btn_new_profile, 1, 0)
+        profile_actions.addWidget(self.btn_new_profile, 0, 0)
         self.btn_save_profile = QPushButton('保存修改')
         set_button_icon(self.btn_save_profile, 'save')
         set_prop(self.btn_save_profile, 'compact', 'true')
         self.btn_save_profile.clicked.connect(self._save_profile)
         style_primary_button(self.btn_save_profile)
-        profile_layout.addWidget(self.btn_save_profile, 1, 1)
+        profile_actions.addWidget(self.btn_save_profile, 0, 1)
         self.btn_save_as = QPushButton('另存为')
         set_button_icon(self.btn_save_as, 'save')
         set_prop(self.btn_save_as, 'compact', 'true')
         self.btn_save_as.clicked.connect(self._save_profile_as)
-        profile_layout.addWidget(self.btn_save_as, 1, 2)
+        profile_actions.addWidget(self.btn_save_as, 1, 0)
         self.btn_delete_profile = QPushButton('删除')
+        set_variant(self.btn_delete_profile, 'danger')
         set_button_icon(self.btn_delete_profile, 'delete')
         set_prop(self.btn_delete_profile, 'compact', 'true')
         self.btn_delete_profile.clicked.connect(self._delete_profile)
         style_warning_button(self.btn_delete_profile)
-        profile_layout.addWidget(self.btn_delete_profile, 1, 3)
+        profile_actions.addWidget(self.btn_delete_profile, 1, 1)
+        profile_layout.addWidget(profile_actions_widget, 2, 1, 1, 3)
 
-        profile_layout.addWidget(QLabel('批次名称:'), 2, 0)
-        self.edit_profile_name = QLineEdit()
-        self.edit_profile_name.setPlaceholderText('例如：2026-08 暗室 A01')
-        profile_layout.addWidget(self.edit_profile_name, 2, 1, 1, 3)
         self.lbl_profile_status = QLabel('')
         self.lbl_profile_status.setWordWrap(True)
         profile_layout.addWidget(self.lbl_profile_status, 3, 0, 1, 4)
@@ -366,8 +380,8 @@ class CalibrationPanel(QWidget, ResponsiveSplitMixin):
         layout.addWidget(notes_group)
         layout.addStretch()
 
-        scroll.setWidget(container)
-        return scroll
+        return bounded_scroll(container, min_width=390,
+                              horizontal_policy=Qt.ScrollBarAlwaysOff)
 
     def _create_result_area(self):
         container = QWidget()
@@ -382,6 +396,9 @@ class CalibrationPanel(QWidget, ResponsiveSplitMixin):
             summary_layout, 'zz_r4_ZT', 'm', 'primary', tone='neutral')
         self.lbl_cost_result = self._create_summary_box(
             summary_layout, '成本下降', '%', 'success', tone='success')
+        # 结果卡四态（评审 P1-1）：等待 → 成功/失败，与格式转换统计卡同语义。
+        # 注意 _create_summary_box 返回的是 setText 代理，状态操作必须走真实 KpiCard。
+        self._cal_result_cards = tuple(self._kpi_cards[-3:])
         layout.addLayout(summary_layout)
 
         self.result_tabs = QTabWidget()
@@ -543,7 +560,10 @@ class CalibrationPanel(QWidget, ResponsiveSplitMixin):
         self.matrix_table.blockSignals(True)
         for row in range(3):
             for column in range(3):
-                item = QTableWidgetItem(f'{float(matrix[row][column]):.9f}')
+                # 数值精度统一：走 fmt.num_trim（定点 6 位后裁尾零），
+                # 与坐标账本、阵列表共用同一格式化出口，避免各写一套。
+                item = QTableWidgetItem(
+                    fmt.num_trim(matrix[row][column], 9))
                 item.setTextAlignment(Qt.AlignCenter)
                 self.matrix_table.setItem(row, column, item)
         fill_tooltip(self.matrix_table)
@@ -733,7 +753,7 @@ class CalibrationPanel(QWidget, ResponsiveSplitMixin):
         fields = ('az_true', 'el_true', 'az_meas', 'el_meas')
         for row in range(count):
             for column, field in enumerate(fields):
-                item = QTableWidgetItem(f'{float(data[field][row]):.6f}')
+                item = QTableWidgetItem(fmt.num_trim(data[field][row], 6))
                 item.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 self.preview_table.setItem(row, column, item)
         fill_tooltip(self.preview_table)
@@ -839,6 +859,9 @@ class CalibrationPanel(QWidget, ResponsiveSplitMixin):
             self, self._calibration_task_name, self._calibration_task_version
         ):
             return
+        for _card in getattr(self, '_cal_result_cards', ()):
+            _card.set_tone('danger')
+            _card.set_empty('校正失败，请检查输入后重试')
         self.txt_result.setPlainText(f'校正失败：{message}')
         self._show_status('测向校正失败')
         logger.error(f'测向校正失败: {message}')

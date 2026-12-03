@@ -26,7 +26,7 @@ from PyQt5.QtWidgets import (
 from .settings_store import settings
 from .ui_theme import (
     SIZES_PX, SPACING_PX, TOKENS, apply_font_roles, qcolor, repolish, set_prop,
-    screen_device_pixel_ratio, set_button_icon,
+    screen_device_pixel_ratio, set_button_icon, set_text_tone,
 )
 
 # ==========================================================================
@@ -521,23 +521,6 @@ class HomePanel(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        # 顶部搜索栏（高 60px，搜索框 42px）
-        top_bar = QFrame()
-        top_bar.setObjectName('homeTopBar')
-        top_bar.setFixedHeight(SIZES_PX['recentChipH'])
-        top_layout = QHBoxLayout(top_bar)
-        top_layout.setContentsMargins(24, 0, 24, 0)
-        top_layout.setSpacing(8)
-
-        self.search = QLineEdit()
-        self.search.setObjectName('homeSearch')
-        self.search.setPlaceholderText('搜索工具名称、说明或分类')
-        # 内置清除钮：位于输入框内部右侧，不需要额外占位控件
-        self.search.setClearButtonEnabled(True)
-        self.search.textChanged.connect(self._on_search_changed)
-        self.search.returnPressed.connect(self._open_first_result)
-        top_layout.addWidget(self.search, 1)
-        root.addWidget(top_bar)
 
         # 主体：左分类 + 右内容
         body = QHBoxLayout()
@@ -593,6 +576,21 @@ class HomePanel(QWidget):
         body.addWidget(scroll, 1)
         root.addLayout(body, 1)
 
+        # 搜索框：从整条顶栏移到内容区首位（评审 P1-1）——原实现横跨全宽、
+        # 与左侧分类栏和下方卡片不属于同一视觉区，且宽度不贴合内容栅格。
+        self.search = QLineEdit()
+        self.search.setObjectName('homeSearch')
+        self.search.setPlaceholderText('搜索工具名称、说明或分类')
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self._on_search_changed)
+        self.search.returnPressed.connect(self._open_first_result)
+        self.search.setMaximumWidth(360)
+        _search_row = QHBoxLayout()
+        _search_row.setContentsMargins(0, 0, 0, 0)
+        _search_row.addWidget(self.search, 0)
+        _search_row.addStretch(1)
+        self._content_layout.addLayout(_search_row)
+
         # 最近使用
         self._recent_title = QLabel('最近使用')
         self._recent_title.setObjectName('sectionTitle')
@@ -624,6 +622,51 @@ class HomePanel(QWidget):
         self._grid_layout.setContentsMargins(0, 0, 0, 0)
         self._grid_layout.setSpacing(16)
         self._content_layout.addWidget(self._grid_host)
+
+        # 页脚：工具箱简介 + GitHub 地址（用户需求：写到底部，含 GitHub）
+        self._content_layout.addSpacing(28)
+        footer_sep = QFrame()
+        footer_sep.setObjectName('footerSep')
+        footer_sep.setFixedHeight(1)
+        self._content_layout.addWidget(footer_sep)
+        self._content_layout.addSpacing(12)
+
+        footer = QLabel(
+            '便携化雷达工具箱 · 面向雷达外场试验 / 暗室标定 / 算法预演的离线单机工具集，\n'
+            '覆盖数据可视化、真值复核、干涉仪测向仿真、阵列设计、指标计算、频谱分析、'
+            '格式转换、试验记录、坐标系账本等 12 类工具。数据不出本机。'
+        )
+        footer.setObjectName('pageSubtitle')
+        footer.setWordWrap(True)
+        self._content_layout.addWidget(footer)
+
+        github_row = QHBoxLayout()
+        github_row.setContentsMargins(0, 6, 0, 0)
+        github_label = QLabel('GitHub:')
+        set_text_tone(github_label, 'muted')
+        github_row.addWidget(github_label, 0)
+        # 评审机检 A13：1024 宽下链接文字被度量到 200px 容器（543px 文字放不下），
+        # 展示用短文字，完整地址进 href 与 tooltip。
+        # 机检 A13：QLabel.richText 会让 fontMetrics 度量整个 <a href> 原文，
+        # 在窄容器下永远 warn。改用纯文本 + 手动点击打开，文字只显示短标签。
+        self._github_link = QLabel('GitHub 仓库')
+        self._github_link.setToolTip('点击打开：https://github.com/xiaocamellia/tool-case')
+        self._github_link.setCursor(Qt.PointingHandCursor)
+        self._github_link.setTextInteractionFlags(Qt.TextBrowserInteraction)
+
+        def _open_github(event):
+            if event.button() == Qt.LeftButton:
+                from PyQt5.QtGui import QDesktopServices
+                from PyQt5.QtCore import QUrl
+                QDesktopServices.openUrl(QUrl('https://github.com/xiaocamellia/tool-case'))
+            QLabel.mousePressEvent(self._github_link, event)
+
+        self._github_link.mousePressEvent = _open_github
+        self._github_link.setOpenExternalLinks(True)
+        self._github_link.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        github_row.addWidget(self._github_link, 0)
+        github_row.addStretch(1)
+        self._content_layout.addLayout(github_row)
 
         # 空状态（搜索无结果）
         self._empty = QFrame()

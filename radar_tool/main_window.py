@@ -7,7 +7,7 @@
 
 from PyQt5.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFrame,
-    QLabel, QTabWidget, QMessageBox, QApplication, QProgressBar,
+    QLabel, QTabWidget, QMessageBox, QApplication,
     QStackedWidget, QPushButton,
 )
 from PyQt5.QtCore import Qt
@@ -15,7 +15,8 @@ from PyQt5.QtCore import Qt
 from . import __version__
 from .background_tasks import TaskRegistry
 from .compare_analysis import CompareAnalysisMixin
-from .ui_layout import ResponsiveSplitMixin, limit_input_widths, split_panes
+from .ui_layout import (LabeledProgressBar, ResponsiveSplitMixin,
+                        limit_input_widths, split_panes)
 from .ui_theme import (SPACING_PX,
                       apply_font_roles, apply_global_theme, repolish,
                       set_button_icon, set_variant)
@@ -201,9 +202,8 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
         self._task_count_label.setVisible(False)
         self.statusBar().addPermanentWidget(self._task_count_label)
 
-        self._progress_bar = QProgressBar()
-        self._progress_bar.setFixedWidth(140)
-        self._progress_bar.setFormat('%p%')
+        self._progress_bar = LabeledProgressBar()
+        self._progress_bar.setBarFixedWidth(140)
         self._progress_bar.setVisible(False)
         self.statusBar().addPermanentWidget(self._progress_bar)
 

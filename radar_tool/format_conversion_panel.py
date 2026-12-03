@@ -7,6 +7,7 @@ import threading
 import time
 
 from PyQt5.QtCore import QObject, Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -28,7 +29,8 @@ from PyQt5.QtWidgets import (
 )
 
 from .ui_theme import make_font, set_text_tone, set_prop  # V2 语义样式工具
-from .ui_layout import ResponsiveSplitMixin, fill_tooltip, sync_form_label_width
+from .ui_layout import (ResponsiveSplitMixin, fill_tooltip, fit_table_rows,
+                      make_table, sync_form_label_width)
 from .format_conversion import (
     FormatConversionCancelled,
     FormatConversionError,
@@ -145,6 +147,7 @@ class FormatConversionPanel(QWidget, ResponsiveSplitMixin):
         self.status_badge = QLabel('等待选择文件')
         self.status_badge.setAlignment(Qt.AlignCenter)
         self.status_badge.setMinimumWidth(130)
+        self._set_summary_tone('idle')
         self._set_status('等待选择文件', 'idle')
         heading.addWidget(self.status_badge, 0, Qt.AlignRight)
         root.addLayout(heading)
@@ -237,6 +240,9 @@ class FormatConversionPanel(QWidget, ResponsiveSplitMixin):
 
         protocol = QGroupBox('协议摘要')
         protocol_layout = QGridLayout(protocol)
+        protocol_layout.setContentsMargins(12, 6, 12, 10)
+        protocol_layout.setHorizontalSpacing(10)
+        protocol_layout.setVerticalSpacing(6)
         entries = (
             ('输入结构', '每块 64 行，通道严格 1~64'),
             ('数据列', '通道 / 幅度(dB) / 相位(°)'),
@@ -245,13 +251,19 @@ class FormatConversionPanel(QWidget, ResponsiveSplitMixin):
             ('完整性', '逐帧 8 位累加和'),
         )
         for row, (name, value) in enumerate(entries):
-            name_label = QLabel(name)
-            set_text_tone(name_label, 'muted')
+            key_label = QLabel(name)
+            key_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            key_label.setMinimumWidth(76)
+            set_text_tone(key_label, 'muted')
             value_label = QLabel(value)
             value_label.setWordWrap(True)
-            protocol_layout.addWidget(name_label, row, 0, Qt.AlignTop)
+            value_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            protocol_layout.addWidget(key_label, row, 0)
             protocol_layout.addWidget(value_label, row, 1)
         protocol_layout.setColumnStretch(1, 1)
+        # P2-1：与上方「转换任务」卡拉开分组间距，标题区加一句用途说明
+        layout.addSpacing(12)
+        protocol.setTitle('协议摘要 · TR 幅相帧协议固定约定')
         layout.addWidget(protocol)
 
         self.log_text = QTextEdit()
@@ -260,6 +272,24 @@ class FormatConversionPanel(QWidget, ResponsiveSplitMixin):
         self.log_text.setPlaceholderText('预检结果与转换状态')
         layout.addWidget(self.log_text, 1)
         return container
+
+    def _set_summary_tone(self, tone):
+        """统计卡四态（评审 P1-2）：idle / running / success / danger。
+
+        _build 早期（统计卡尚未创建）也会调用，故取 hasattr 保护。
+        """
+        for label in getattr(self, 'summary_labels', ()) or ():
+            set_prop(label, 'tone', tone)
+
+    def _show_frame_placeholder(self):
+        """帧预检空态：一行占位，与数据行区分颜色。"""
+        self.frame_table.setRowCount(1)
+        item = QTableWidgetItem('暂无预检记录，请先执行预检')
+        item.setFlags(Qt.ItemIsEnabled)
+        item.setForeground(QColor('#8592A2'))
+        self.frame_table.setItem(0, 0, item)
+        self.frame_table.setSpan(0, 0, 1, 5)
+        self.frame_table.setRowHeight(0, 32)
 
     def _create_result_area(self):
         container = QWidget()
@@ -289,6 +319,8 @@ class FormatConversionPanel(QWidget, ResponsiveSplitMixin):
         header.setSectionResizeMode(QHeaderView.ResizeToContents)
         header.setSectionResizeMode(4, QHeaderView.Stretch)
         frame_layout.addWidget(self.frame_table)
+        # 空态一行占位（评审 P1-1）：光有表头会让人以为"跑了但没结果"
+        self._show_frame_placeholder()
         layout.addWidget(frame_group, 1)
 
         data_group = QGroupBox('数据预览（前 128 行）')
@@ -362,12 +394,15 @@ class FormatConversionPanel(QWidget, ResponsiveSplitMixin):
         # Output path changes do not invalidate parsed bytes, but do clear a stale success banner.
         if self.preview_result is not None:
             self._set_status('预检通过', 'success')
+        self._set_summary_tone('success')
 
     def _clear_preview(self):
         self.preview_result = None
         self._preview_source_path = ''
         self._preview_fingerprint = None
         self.frame_table.setRowCount(0)
+        self.frame_table.clearSpans()
+        self._show_frame_placeholder()   # 重置后空态占位要补回，否则只剩表头
         self.data_table.setRowCount(0)
         for label, caption in zip(
             self.summary_labels, ('有效行', '帧数', 'BIN 字节', '协议状态')):
@@ -421,6 +456,7 @@ class FormatConversionPanel(QWidget, ResponsiveSplitMixin):
         self._preview_in_progress = True
         self._set_parse_controls(True)
         self._set_status('解析中', 'running')
+        self._set_summary_tone('running')
         self.log_text.setPlainText('正在后台解析输入文件，可随时取消。')
 
         txt_to_bin = self.direction_combo.currentIndex() == self.TXT_TO_BIN
@@ -462,6 +498,7 @@ class FormatConversionPanel(QWidget, ResponsiveSplitMixin):
         self._pending_convert = False
         self._set_parse_controls(False)
         self._set_status('预检失败', 'error')
+        self._set_summary_tone('danger')
         self.log_text.setPlainText(message)
         self.frame_table.setRowCount(0)
         self.data_table.setRowCount(0)
@@ -502,6 +539,7 @@ class FormatConversionPanel(QWidget, ResponsiveSplitMixin):
             self._preview_fingerprint = None
         self._render_result(result)
         self._set_status('预检通过', 'success')
+        self._set_summary_tone('success')
         pending_convert = self._pending_convert
         self._pending_convert = False
         self._finish_parse_job()
@@ -534,6 +572,7 @@ class FormatConversionPanel(QWidget, ResponsiveSplitMixin):
         self._preview_source_path = ''
         self._preview_fingerprint = None
         self._set_status('已取消', 'idle')
+        self._set_summary_tone('idle')
         self.log_text.setPlainText(message)
         self.frame_table.setRowCount(0)
         self.data_table.setRowCount(0)
@@ -563,6 +602,7 @@ class FormatConversionPanel(QWidget, ResponsiveSplitMixin):
         )
         for label, (caption, value) in zip(self.summary_labels, values):
             label.setText(f'{caption}\n{value}')
+        self._set_summary_tone('success')
 
         self.frame_table.setRowCount(len(result.frames))
         for row, frame in enumerate(result.frames):
@@ -665,12 +705,13 @@ class FormatConversionPanel(QWidget, ResponsiveSplitMixin):
             else:
                 reason = safe_exception_message(exc)
             self._set_status('写入失败', 'error')
+            self._set_summary_tone('danger')
             self.log_text.append(f'\n写入失败: {reason}')
-            self._set_status('写入失败', 'error')
             logger.exception('格式转换写入失败')
             return False
 
         self._set_status('转换完成', 'success')
+        self._set_summary_tone('success')
         self.log_text.append(f'\n转换完成: {target}')
         logger.info('格式转换完成: %s', target)
         QMessageBox.information(

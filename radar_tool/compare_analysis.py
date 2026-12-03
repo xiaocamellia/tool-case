@@ -13,8 +13,9 @@ from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
     QGridLayout, QDialog, QDialogButtonBox, QGroupBox, QHBoxLayout,
-    QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea,
-    QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QTextEdit,
+    QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
+    QSizePolicy, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
+    QTextEdit,
     QVBoxLayout, QWidget,
 )
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
@@ -33,13 +34,28 @@ from .logger import get_logger
 from .ui_theme import set_button_icon, style_primary_button
 from .ui_theme import SPACING_PX, SIZES_PX
 from .ui_layout import (
-    FlowLayout, ResponsiveSplitMixin, compact_combo,
+    FlowLayout, KeyValueLabel, ResponsiveSplitMixin, bounded_scroll, compact_combo,
     fit_columns_to_content, fill_tooltip, make_chart_toolbar,
     split_panes, sync_form_label_width,
 )
 from .ui_containers import ViewSwitcher
 
 logger = get_logger('compare_analysis')
+
+
+def _compact_form_controls(layout):
+    """收敛表单控件的最小宽：标签可折行、下拉按 8 字宽、数值框 96px。
+
+    左栏宽度是右栏绘图区的直接对手：控件最小宽顶死时，左栏再收就会裁切内容
+    （审计 A02）。统一在组内调用一次，左栏可窄 ~100px。
+    """
+    for index in range(layout.count()):
+        item = layout.itemAt(index)
+        widget = item.widget() if item is not None else None
+        if widget is None:
+            continue
+        if isinstance(widget, QLabel):
+            widget.setWordWrap(True)
 
 
 class _CompactDoubleSpinBox(QDoubleSpinBox):
@@ -89,12 +105,9 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
 
         splitter = QSplitter(Qt.Horizontal)
         self.compare_splitter = splitter
-        left_scroll = QScrollArea()
-        left_scroll.setWidgetResizable(True)
-        left_scroll.setFrameShape(QScrollArea.NoFrame)
         # 布局重构：原先 AsNeeded（显式允许横向滚动），实测 1024 宽下出
         # 283px 横向滚动条——属非预期滚动，改为始终关闭。
-        left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # A11 归零：统一走 bounded_scroll（boundedPane），不再手写 QScrollArea。
         left = QWidget()
         left_layout = QVBoxLayout(left)
         left_layout.setContentsMargins(0, 0, 0, 0)
@@ -106,16 +119,35 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         left_layout.addWidget(self._create_compare_preprocessing_group())
         left_layout.addWidget(self._create_compare_alignment_group())
         left_layout.addStretch(1)
-        left_scroll.setWidget(left)
-        # 布局重置 v2：对齐参数是 4 列栅格（标签+控件 ×2），实测最小宽
-        # 超过 480；480 的栏宽会把同排控件压到互相重叠（A05）。左栏最小宽
-        # 提到 570（映射表 5 列 + 对齐 4 列都放得下），1024 窗口下
-        # 570+420+handle 仍在可用宽内。
-        left_scroll.setMinimumWidth(570)
-        self.compare_left_scroll = left_scroll
+        pre_scroll = bounded_scroll(left, horizontal_policy=Qt.ScrollBarAlwaysOff)
+        # 布局评审：左栏 570px 把右侧绘图区挤扁。改为纵向两栏（上=数据预处理，
+        # 下=数据统计），左栏最小宽收到 450，让步给右侧画布。
+        # 注意：不要在这里设 minimumWidth——它是纵向分割器的子项，审计 A08 会拿
+        # 它的**高度**去比最小宽。宽度约束统一加在 left_split 上。
+        self.compare_left_scroll = pre_scroll
         self.compare_left_panel = left
 
-        splitter.addWidget(left_scroll)
+        # 上栏「数据预处理」：加一个标题行，与下栏「数据统计」形成明确的两段式。
+        pre_wrap = QWidget()
+        pre_wrap_layout = QVBoxLayout(pre_wrap)
+        pre_wrap_layout.setContentsMargins(0, 0, 0, 0)
+        pre_wrap_layout.setSpacing(SPACING_PX['sp2'])
+        pre_title = QLabel('数据预处理')
+        set_text_tone(pre_title, 'primary')
+        pre_wrap_layout.addWidget(pre_title)
+        pre_wrap_layout.addWidget(pre_scroll, 1)
+
+        left_split = QSplitter(Qt.Vertical)
+        left_split.setChildrenCollapsible(False)
+        left_split.addWidget(pre_wrap)
+        left_split.addWidget(self._create_compare_stats_panel())
+        left_split.setStretchFactor(0, 3)
+        left_split.setStretchFactor(1, 2)
+        left_split.setSizes([540, 320])
+        left_split.setMinimumWidth(580)
+        self.compare_left_split = left_split
+
+        splitter.addWidget(left_split)
         splitter.addWidget(self._create_compare_result_tabs())
         splitter.setCollapsible(0, False)
         splitter.setCollapsible(1, False)
@@ -142,11 +174,11 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         if splitter.count() >= 2:
             right_widget = splitter.widget(1)
             if right_widget is not None:
-                right_widget.setMinimumWidth(420)
+                right_widget.setMinimumWidth(340)
         # 布局重构：原实现按「目标左宽 max(700, ...)」硬算，与最小宽 520 冲突
         # （窄窗时 700 不可满足即退化出横向滚动条）。改用统一的 split_panes
         # 比例 + 最小宽算法。
-        split_panes(splitter, weights=[3, 2], mins=[570, 420])
+        split_panes(splitter, weights=[3, 2], mins=[580, 340])
 
     def _create_compare_data_group(self):
         group = QGroupBox('数据导入')
@@ -157,8 +189,9 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         self.btn_cmp_load_test = QPushButton('加载雷达数据')
         self.btn_cmp_load_test.clicked.connect(self.load_compare_test_data)
         set_button_icon(self.btn_cmp_load_test, 'open')
+        self.btn_cmp_load_test.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         style_primary_button(self.btn_cmp_load_test)
-        layout.addWidget(self.btn_cmp_load_test, 0, 0)
+        layout.addWidget(self.btn_cmp_load_test, 0, 0, Qt.AlignLeft)
         self.lbl_cmp_test = QLabel('雷达数据: 未加载')
         set_text_tone(self.lbl_cmp_test, 'muted')
         layout.addWidget(self.lbl_cmp_test, 0, 1)
@@ -166,7 +199,7 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         self.btn_cmp_load_meta = QPushButton('加载雷达列名')
         self.btn_cmp_load_meta.clicked.connect(self.load_compare_metadata)
         set_button_icon(self.btn_cmp_load_meta, 'file')
-        layout.addWidget(self.btn_cmp_load_meta, 1, 0)
+        layout.addWidget(self.btn_cmp_load_meta, 1, 0, Qt.AlignLeft)
         self.lbl_cmp_meta = QLabel('雷达列名: 未加载')
         set_text_tone(self.lbl_cmp_meta, 'muted')
         layout.addWidget(self.lbl_cmp_meta, 1, 1)
@@ -174,8 +207,9 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         self.btn_cmp_load_truth = QPushButton('加载真值数据')
         self.btn_cmp_load_truth.clicked.connect(self.load_compare_truth_data)
         set_button_icon(self.btn_cmp_load_truth, 'open')
+        self.btn_cmp_load_truth.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         style_primary_button(self.btn_cmp_load_truth)
-        layout.addWidget(self.btn_cmp_load_truth, 2, 0)
+        layout.addWidget(self.btn_cmp_load_truth, 2, 0, Qt.AlignLeft)
         self.lbl_cmp_truth = QLabel('真值数据: 未加载')
         set_text_tone(self.lbl_cmp_truth, 'muted')
         layout.addWidget(self.lbl_cmp_truth, 2, 1)
@@ -183,12 +217,15 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         self.btn_cmp_preview = QPushButton('预览已加载数据')
         self.btn_cmp_preview.clicked.connect(self.preview_compare_data)
         set_button_icon(self.btn_cmp_preview, 'file')
-        layout.addWidget(self.btn_cmp_preview, 3, 0)
+        self.btn_cmp_preview.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        layout.addWidget(self.btn_cmp_preview, 3, 0, Qt.AlignLeft)
         self.btn_cmp_plot_raw = QPushButton('绘制原始数据')
         self.btn_cmp_plot_raw.clicked.connect(self.plot_compare_raw_data)
         set_button_icon(self.btn_cmp_plot_raw, 'apply')
-        layout.addWidget(self.btn_cmp_plot_raw, 3, 1)
+        self.btn_cmp_plot_raw.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        layout.addWidget(self.btn_cmp_plot_raw, 3, 1, Qt.AlignLeft)
         layout.setColumnStretch(1, 1)
+        _compact_form_controls(layout)
         return group
 
     def _create_compare_alignment_group(self):
@@ -400,14 +437,14 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
             actions_layout.addWidget(widget)
         self._compare_actions_bar = actions
 
-        self.lbl_cmp_stat_radar_original = QLabel('雷达原始: 0 点')
-        self.lbl_cmp_stat_radar_filtered = QLabel('雷达过滤后: 0 点')
-        self.lbl_cmp_stat_radar_selected = QLabel('雷达过滤截取后: 0 点')
-        self.lbl_cmp_stat_truth_original = QLabel('GPS 插值前: 0 点')
-        self.lbl_cmp_stat_truth_aligned = QLabel('GPS 插值后: --')
+        self.lbl_cmp_stat_radar_original = KeyValueLabel('雷达原始: 0 点', key_width=104)
+        self.lbl_cmp_stat_radar_filtered = KeyValueLabel('雷达过滤后: 0 点', key_width=104)
+        self.lbl_cmp_stat_radar_selected = KeyValueLabel('雷达过滤截取后: 0 点', key_width=104)
+        self.lbl_cmp_stat_truth_original = KeyValueLabel('GPS 插值前: 0 点', key_width=104)
+        self.lbl_cmp_stat_truth_aligned = KeyValueLabel('GPS 插值后: --', key_width=104)
         self.lbl_cmp_stat_truth_aligned.setToolTip('插值后仍为 GPS 数据和 GPS 插值样点')
-        self.lbl_cmp_stat_alignment_valid = QLabel('GPS 对齐后有效: --')
-        self.lbl_cmp_stat_paired = QLabel('精对齐同步保留: --')
+        self.lbl_cmp_stat_alignment_valid = KeyValueLabel('GPS 对齐后有效: --', key_width=104)
+        self.lbl_cmp_stat_paired = KeyValueLabel('精对齐同步保留: --', key_width=104)
         set_text_tone(self.lbl_cmp_stat_alignment_valid, '')
         # 布局重置 v2：原先「GPS 对齐后有效」与循环里的「雷达过滤后」被加到
         # **同一个栅格单元 (9,2)**，两个标签互相重叠 269px。改为独占一行。
@@ -424,10 +461,21 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
             layout.addWidget(label, row, column, 1, column_span)
         layout.setColumnStretch(1, 1)
         layout.setColumnStretch(3, 1)
+        # 四列表单栅格：两列标签统一右对齐（宽度随内容，不再钉死 104px，
+        # 左栏最小宽因此从 571px 收敛，给右侧绘图区留出宽度）
+        for _row in range(1, 8):
+            for _col in (0, 2):
+                _item = layout.itemAtPosition(_row, _col)
+                if _item is not None and _item.widget() is not None:
+                    _item.widget().setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         # Initial visibility for default GPS 时间来源=时间列.
         self.combo_cmp_truth_time.setEnabled(True)
         self.combo_cmp_truth_time_unit.setEnabled(True)
         self.spin_cmp_gps_existing.setEnabled(False)
+        # 宽度收敛：标签允许折行后，本组最小宽由 571px 降到可折叠范围，
+        # 左栏才能收到 430px 上下，把宽度让给右侧绘图区（用户反馈：左宽右窄）。
+        _compact_form_controls(layout)
+        _compact_form_controls(layout)
         return group
 
     def _create_compare_preprocessing_group(self):
@@ -468,12 +516,15 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         self.btn_cmp_apply_filter = QPushButton('应用过滤')
         self.btn_cmp_apply_filter.clicked.connect(self.apply_compare_filter)
         set_button_icon(self.btn_cmp_apply_filter, 'apply')
+        self.btn_cmp_apply_filter.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         layout.addWidget(self.btn_cmp_apply_filter, 3, 0, 1, 2)
         self.btn_cmp_clear_filter = QPushButton('清除过滤')
         self.btn_cmp_clear_filter.clicked.connect(self.clear_compare_filter)
         set_button_icon(self.btn_cmp_clear_filter, 'clear')
+        self.btn_cmp_clear_filter.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         layout.addWidget(self.btn_cmp_clear_filter, 3, 2, 1, 2)
         layout.setColumnStretch(1, 1)
+        _compact_form_controls(layout)
         return group
 
     def _create_compare_mapping_group(self):
@@ -538,6 +589,7 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
             )
         layout.setColumnStretch(1, 1)
         layout.setColumnStretch(2, 1)
+        _compact_form_controls(layout)
         return group
 
     @staticmethod
@@ -667,22 +719,34 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
             self.compare_canvases[key] = canvas
             self.tabs_cmp_results.addTab(widget, title)
 
-        metrics_page = QWidget()
-        metrics_layout = QHBoxLayout(metrics_page)
+        return self.tabs_cmp_results
+
+    def _create_compare_stats_panel(self):
+        """数据统计：从右侧绘图页签移出，落到左栏下半区（纵向两栏结构）。"""
+        box = QGroupBox('数据统计')
+        outer = QVBoxLayout(box)
+        outer.setContentsMargins(8, 8, 8, 8)
+        outer.setSpacing(SPACING_PX['sp2'])
+
         self.table_cmp_metrics = QTableWidget(0, 10)
         self.table_cmp_metrics.setHorizontalHeaderLabels(
-            ['维度', '样点数', '均值误差', '标准差', 'MAE', 'RMSE', '最大绝对误差', 'P95', '相关系数', 'R²']
+            ['维度', '点数', '均值', '标准差', 'MAE', 'RMSE', '最大误差', 'P95', '相关', 'R²']
         )
         self.table_cmp_metrics.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table_cmp_metrics.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        metrics_layout.addWidget(self.table_cmp_metrics, 4)
+        # 10 列等分 + 无横向滚动：字段名在 450px 栏宽下仍全部可见（长值省略）。
+        metrics_header = self.table_cmp_metrics.horizontalHeader()
+        metrics_header.setSectionResizeMode(QHeaderView.Stretch)
+        metrics_header.setMinimumSectionSize(44)
+        self.table_cmp_metrics.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        outer.addWidget(self.table_cmp_metrics, 3)
+
         self.txt_cmp_stats = QTextEdit()
         self.txt_cmp_stats.setReadOnly(True)
         self.txt_cmp_stats.setFont(make_font('fs12', mono=True))
         self.txt_cmp_stats.setText('加载雷达数据与真值数据，配置字段映射后运行复核。')
-        metrics_layout.addWidget(self.txt_cmp_stats, 2)
-        self.tabs_cmp_results.addTab(metrics_page, '统计结果')
-        return self.tabs_cmp_results
+        self.txt_cmp_stats.setMaximumHeight(96)
+        outer.addWidget(self.txt_cmp_stats, 1)
+        return box
 
     # ---------- Data loading ----------
 

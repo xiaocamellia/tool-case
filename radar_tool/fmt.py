@@ -22,7 +22,7 @@ import math
 MISSING = '--'
 
 _ND_MIN = 0
-_ND_MAX = 6
+_ND_MAX = 9   # 矩阵等高精度场景需要 >6 位（评审落实中发现 6 位会改优化输入）
 
 #: 紧贴数值的单位（N5 例外）
 _TIGHT_UNITS = {'%', '°', '°C', '″', "''", "'"}
@@ -119,6 +119,28 @@ def num_fixed(value, nd, *, unit=None, signed=False, missing=MISSING):
         text = '+' + text
     return _join(text, unit)
 
+
+def num_trim(value, nd=6, *, unit=None, signed=False, missing=MISSING):
+    """定点后裁掉尾零（矩阵/明细表数值专用）。
+
+    与 num_fixed 的区别：num_fixed 保留固定小数位（列宽稳定，适合表格对齐）；
+    本函数把 0.002896200 收成 0.002896，用于值本身很短、堆零反而难看的矩阵。
+    至少保留 1 位小数，整数补 .0 保持列内视觉一致。
+    """
+    if not _is_number(value):
+        return missing
+    value = float(value)
+    nd = _clamp_nd(nd)
+    text = f'{round(value, nd):.{nd}f}'
+    if '.' in text:
+        text = text.rstrip('0')
+        if text.endswith('.'):
+            text += '0'
+    if text in ('-0.0', '-0') and round(value, nd) == 0:
+        text = text.lstrip('-')
+    if signed and value > 0 and not text.startswith('+'):
+        text = '+' + text
+    return _join(text, unit)
 
 def rng(lo, hi, unit=None, nd=None):
     """区间，用 `` ~ `` 连接（N7）。"""
