@@ -344,7 +344,7 @@ python -m pip install --no-deps -r requirements-build.lock
 
 ### 2026-12-14
 
-- **移除「DAT 导出 TXT」（数据可视化处理）**：整块移除面板 `dat2txt_panel.py`、内核 `dat2txt_core/`（6 种数据类型的 .dat→GBK 文本导出、起止时间过滤、采样间隔、导出列勾选、一键载入数据集）及其两份回归测试；「数据可视化处理」只保留「数据绘图」工作区。打包冒烟不再校验 `Config/receive` 下的字段定义 CSV（该目录文件原样保留）。
+- **移除「DAT 导出 TXT」（数据可视化处理）**：整块移除面板 `dat2txt_panel.py`、内核 `dat2txt_core/`（6 种数据类型的 .dat→GBK 文本导出、起止时间过滤、采样间隔、导出列勾选、一键载入数据集）及其两份回归测试；「数据可视化处理」只保留「数据绘图」工作区。打包冒烟不再校验 `Config/receive` 下的字段定义 CSV；`Config/` 目录（38 个协议字段 CSV）已随功能一并删除，打包脚本与发布校验同步去掉 `Config`。
 
 ### 2026-11-25（V2.0.0）
 

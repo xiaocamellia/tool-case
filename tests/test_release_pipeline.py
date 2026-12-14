@@ -34,7 +34,8 @@ def test_release_version_and_build_environment_are_consistent():
     assert "--include-package-data=matplotlib" in build_script
     assert "--include-package-data=openpyxl" in build_script
     assert "--include-package-data=docx" in build_script
-    assert "--include-data-dir=$ConfigRoot=Config" in build_script
+    # Config/ 已随「DAT 导出 TXT」一并移除，构建脚本不应再打包它
+    assert "--include-data-dir=$ConfigRoot=Config" not in build_script
     assert "Get-AuthenticodeSignature" in build_script
     assert "scripts\\generate_release_metadata.py" in build_script
     assert "scripts\\package_release.py" in build_script

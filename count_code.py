@@ -41,14 +41,13 @@ groups = {
     "scripts（构建/校验脚本）": list(ROOT.glob("scripts/**/*.py")),
     "packaging（打包配置）": [p for p in ROOT.glob("packaging/**/*") if p.is_file()],
     "docs（设计与优化文档）": [p for p in ROOT.glob("docs/**/*.md") if ".workbuddy" not in str(p)],
-    "Config（协议字段定义 CSV）": list(ROOT.glob("Config/**/*.csv")),
 }
 
 print("=== 分组代码量 ===")
 for name, paths in groups.items():
     if not paths:
         continue
-    if name.startswith("Config") or name.startswith("docs"):
+    if name.startswith("docs"):
         n = len(paths)
         lines = sum(len(p.read_text(encoding="utf-8", errors="ignore").splitlines())
                     for p in paths)

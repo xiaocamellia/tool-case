@@ -358,10 +358,9 @@ rows = [
     ("构建校验  scripts", "10", "1,473", "809"),
     ("打包配置  packaging", "2", "551", "—"),
     ("设计文档  docs", "84", "32,537", "—"),
-    ("协议字段  Config", "38", "1,365", "—"),
 ]
 table(s, M, 2.72, 6.6, 3.5, ["工程构成", "文件数", "总行数", "代码行"], rows,
-      widths=[3.05, 1.05, 1.25, 1.25], row_h=[0.45] + [0.5] * 6,
+      widths=[3.05, 1.05, 1.25, 1.25], row_h=[0.45] + [0.5] * 5,
       body_size=10.5,
       aligns=[PP_ALIGN.LEFT, PP_ALIGN.CENTER, PP_ALIGN.CENTER, PP_ALIGN.CENTER])
 
