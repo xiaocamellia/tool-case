@@ -22,7 +22,6 @@ from PyQt5.QtCore import QObject, QPoint, QSize, Qt, QThread, pyqtSignal
 from PyQt5.QtGui import QColor
 
 from .data_loader import DataLoader
-from .dat2txt_panel import Dat2TxtPanel
 from .models import DatasetRecord, PlotDataItem, PlotViewRecord
 from .plotting import (
     MatplotlibCanvas, ASPECT_PRESETS, EXPORT_WIDTH_PRESETS_CM, FIG_SIZE_PRESETS,
@@ -268,8 +267,9 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        # 双子页：数据绘图（主工作区）与 DAT 导出 TXT（并行辅助功能）
+        # 单页工作区（原「DAT 导出 TXT」并行子页已于 2026-12-14 移除）
         self.workspace_tabs = QTabWidget()
+        self.workspace_tabs.setTabBarAutoHide(True)
         plot_page = QWidget()
         plot_layout = QVBoxLayout(plot_page)
         plot_layout.setContentsMargins(0, 0, 0, 0)
@@ -294,8 +294,6 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         plot_layout.addWidget(splitter, 1)
 
         self.workspace_tabs.addTab(plot_page, '数据绘图')
-        self.dat2txt_panel = Dat2TxtPanel(self)
-        self.workspace_tabs.addTab(self.dat2txt_panel, 'DAT 导出 TXT')
         layout.addWidget(self.workspace_tabs)
 
         self._relax_minimum_widths()

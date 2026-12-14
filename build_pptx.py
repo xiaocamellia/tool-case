@@ -368,8 +368,8 @@ table(s, M, 2.72, 6.6, 3.5, ["工程构成", "文件数", "总行数", "代码�
 textbox(s, 7.65, 2.72, 4.93, 0.32, "主程序包内部代码分布（有效代码行）",
         12.5, True, NAVY, ea=EA_HEAD)
 data = CategoryChartData()
-data.categories = ["顶层面板/模块", "coord_core", "dat2txt_core", "algorithms"]
-data.add_series("代码行", (27694, 3208, 1705, 583))
+data.categories = ["顶层面板/模块", "coord_core", "algorithms"]
+data.add_series("代码行", (27694, 3208, 583))
 gf = s.shapes.add_chart(XL_CHART_TYPE.BAR_CLUSTERED,
                         Inches(7.65), Inches(3.08), Inches(4.93), Inches(2.52), data)
 chart = gf.chart
@@ -733,7 +733,7 @@ TOOLS = [
          "「数据范围与过滤」：起止采样点 + 按列阈值过滤",
          "「参数与绘图项」：全选 / 添加曲线，新建图与叠加绘制",
          "右侧多图页签与 matplotlib 画布，支持缩放、平移与高清导出",
-     ], "加载 XLSX → 勾选参数 → 绘制 → 导出高清图；「DAT 导出 TXT」为页内并行子页。"),
+     ], "加载 XLSX → 勾选参数 → 绘制 → 导出高清图。"),
     ("数据真值复核", f"{SHOT_DIR}\\数据真值复核_1646x981.png", BLUE,
      "雷达测量与 GPS 真值在时间域对齐后定量评估精度。", [
          "分别导入雷达数据与 GPS / 惯导真值，自动识别四维测量",
