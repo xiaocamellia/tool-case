@@ -54,6 +54,25 @@ def run_smoke_test() -> None:
     if not os.path.isfile(font_manager.findfont("DejaVu Sans")):
         raise RuntimeError("matplotlib 字体资源不可用")
 
+    # 导出格式后端是 savefig 时按扩展名动态 import 的，必须一起打包并实测。
+    import tempfile
+
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    from .plotting import export_figure
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        figure = Figure(figsize=(2.4, 1.8), dpi=72)
+        FigureCanvasAgg(figure)
+        axis = figure.subplots()
+        axis.plot([0, 1, 2], [0, 1, 0])
+        for extension in ("png", "pdf", "svg", "tiff"):
+            output = os.path.join(temp_dir, f"smoke.{extension}")
+            export_figure(figure, output, dpi=72, profile="paper")
+            if not os.path.isfile(output) or os.path.getsize(output) <= 0:
+                raise RuntimeError(f"图像导出不可用：{extension}")
+
     user_data_dir = get_user_data_dir(".smoke-test")
     user_data_root = os.path.abspath(get_user_data_root())
     if os.path.commonpath(

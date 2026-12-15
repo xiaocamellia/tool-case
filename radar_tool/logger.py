@@ -67,7 +67,11 @@ class SafeFormatter(logging.Formatter):
         original_exc_info = record.exc_info
         original_exc_text = record.exc_text
         try:
-            message = sanitize_sensitive_text(record.getMessage())
+            # 堆栈可能超过默认 800 字符；截断会把真正的异常行（如
+            # “ModuleNotFoundError: No module named ...”）切掉，导致日志无法定位。
+            message = sanitize_sensitive_text(
+                record.getMessage(), max_length=1_000_000
+            )
             if record.exc_info:
                 stack = ''.join(
                     traceback.format_exception(

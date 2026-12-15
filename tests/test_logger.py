@@ -1,4 +1,4 @@
-﻿"""日志命名空间归一与会话内落盘回归测试。
+"""日志命名空间归一与会话内落盘回归测试。
 
 本卡修复的是「模块用裸名拿 logger，导致日志进不了文件」：这里不依赖任何 UI，
 直接通过 ``get_logger`` 写标记行，再从当天日志文件里读回来验证。
@@ -67,6 +67,23 @@ def test_sensitive_path_is_still_sanitized_in_file():
     line = lines[-1]
     assert raw_path not in line
     assert "<文件路径>" in line
+
+
+def test_traceback_message_is_not_truncated_at_default_limit():
+    """异常堆栈必须完整落盘：真正的异常行不能被 800 字截断吃掉。"""
+    from radar_tool.errors import log_exception
+
+    marker = _marker("LOGGER_TRACEBACK")
+    try:
+        raise ModuleNotFoundError(
+            "No module named 'matplotlib.backends.backend_pdf'"
+        )
+    except ModuleNotFoundError as exc:
+        log_exception(get_logger("test_logger_traceback"), marker, exc)
+
+    text = _read_log_text()
+    block = text[text.rfind(marker):]
+    assert "No module named 'matplotlib.backends.backend_pdf'" in block
 
 
 def test_threading_excepthook_logs_and_keeps_stderr(capsys):

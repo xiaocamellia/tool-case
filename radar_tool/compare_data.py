@@ -19,6 +19,7 @@ from .logger import get_logger
 from .compare_core import (
     METRIC_BY_KEY, METRIC_DEFINITIONS, find_metric_column
 )
+from .viz_versions import VersionStore
 logger = get_logger("compare_analysis")
 
 
@@ -45,10 +46,22 @@ def _load_compare_radar_payload(filepath):
 
 
 def _load_compare_truth_payload(filepath):
+    dataframe = read_numeric_table(filepath, validate_limits=False)
+    store = None
+    warning = ''
+    try:
+        store = VersionStore.open(filepath, dataframe, '')
+        warning = store.warning
+    except Exception as exc:
+        # 版本记录损坏不阻断真值加载：退回直接使用原始数据。
+        warning = f'真值版本记录不可用：{safe_exception_message(exc)}'
+        logger.warning(warning)
     return {
         'kind': 'truth',
         'filepath': filepath,
-        'dataframe': read_numeric_table(filepath, validate_limits=False),
+        'dataframe': dataframe,
+        'version_store': store,
+        'version_warning': warning,
     }
 
 
@@ -98,7 +111,15 @@ class CompareDataMixin:
         self.compare_meta_filepath = payload['column_filepath']
         self.compare_test_df = dataframe
         self.compare_test_original_df = dataframe
-        self.compare_test_source_indices = np.arange(len(dataframe))
+        indices = payload.get('source_indices')
+        if indices is None or len(indices) != len(dataframe):
+            indices = np.arange(len(dataframe), dtype=np.int64)
+        self.compare_test_source_indices = np.asarray(
+            indices, dtype=np.int64
+        )
+        self.compare_test_original_source_indices = (
+            self.compare_test_source_indices.copy()
+        )
         self.compare_test_filepath = payload['filepath']
         if self.compare_meta_filepath and self.compare_meta_cols is not None:
             self.lbl_cmp_meta.setText(
@@ -128,6 +149,9 @@ class CompareDataMixin:
         set_text_tone(self.lbl_cmp_truth, '')
         self._refresh_compare_column_combos()
         self._detect_time_unit(dataframe)  # TR-02
+        sync_rate = getattr(self, '_sync_gps_existing_from_time', None)
+        if sync_rate is not None:
+            sync_rate()
         self._invalidate_compare_result()
 
     def _detect_time_unit(self, dataframe):
@@ -139,10 +163,17 @@ class CompareDataMixin:
         if not time_col or time_col not in dataframe.columns:
             return
         try:
-            vals = dataframe[time_col].dropna().values
+            # 只用于量级提示：大文件抽样即可，不把几百万行整列排序/求中位。
+            vals = pd.to_numeric(
+                dataframe[time_col], errors='coerce'
+            ).to_numpy(dtype=float)
+            vals = vals[np.isfinite(vals)]
+            if len(vals) > 200_000:
+                stride = len(vals) // 200_000 + 1
+                vals = vals[::stride]
             if len(vals) < 2:
                 return
-            diffs = np.diff(vals.astype(float))
+            diffs = np.diff(vals)
             diffs = diffs[diffs > 0]
             if len(diffs) == 0:
                 return
@@ -183,6 +214,9 @@ class CompareDataMixin:
         hint = getattr(self, '_lbl_time_unit_hint', None)
         if hint is not None:
             hint.hide()
+        sync_rate = getattr(self, '_sync_gps_existing_from_time', None)
+        if sync_rate is not None:
+            sync_rate()
         self._invalidate_compare_result()
 
     def _set_compare_loading(self, loading):
@@ -361,7 +395,17 @@ class CompareDataMixin:
                 )
                 self.compare_test_df = renamed
                 self.compare_test_original_df = renamed
-                self.compare_test_source_indices = np.arange(len(renamed))
+                keep_indices = getattr(
+                    self, 'compare_test_original_source_indices', None
+                )
+                if keep_indices is None or len(keep_indices) != len(renamed):
+                    keep_indices = np.arange(len(renamed), dtype=np.int64)
+                self.compare_test_source_indices = np.asarray(
+                    keep_indices, dtype=np.int64
+                )
+                self.compare_test_original_source_indices = (
+                    self.compare_test_source_indices.copy()
+                )
                 self.lbl_cmp_test.setText(
                     f'雷达数据: {os.path.basename(self.compare_test_filepath)} ({len(renamed)} 行)'
                 )
@@ -403,7 +447,19 @@ class CompareDataMixin:
         initialized_original = False
         if self.compare_test_df is not None and getattr(self, 'compare_test_original_df', None) is None:
             self.compare_test_original_df = self.compare_test_df
-            self.compare_test_source_indices = np.arange(len(self.compare_test_df))
+            source_indices = getattr(
+                self, 'compare_test_source_indices', None
+            )
+            if source_indices is None or len(source_indices) != len(self.compare_test_df):
+                source_indices = np.arange(
+                    len(self.compare_test_df), dtype=np.int64
+                )
+            self.compare_test_source_indices = np.asarray(
+                source_indices, dtype=np.int64
+            )
+            self.compare_test_original_source_indices = (
+                self.compare_test_source_indices.copy()
+            )
             initialized_original = True
         if hasattr(self, 'combo_cmp_filter_col'):
             selected_filter = self.combo_cmp_filter_col.currentData()
@@ -429,6 +485,21 @@ class CompareDataMixin:
                 widgets['truth'], metric, fallback_pos=metric['truth_pos']
             )
             widgets['enabled'].setChecked(bool(radar_found and truth_found))
+    def _compare_original_total_samples(self):
+        """原始样点轴的最大索引跨度（含被过滤掉的缺口，避免截取后丢尾部）。"""
+        original = getattr(self, 'compare_test_original_df', None)
+        if original is None:
+            return 0
+        indices = getattr(self, 'compare_test_original_source_indices', None)
+        if (
+            indices is not None
+            and len(indices) == len(original)
+            and len(indices)
+        ):
+            span = int(np.max(indices)) + 1
+            if span > len(original):
+                return span
+        return len(original)
     @staticmethod
     def _fill_column_combo(combo, columns, include_index=False, include_empty=False):
         combo.blockSignals(True)
@@ -476,7 +547,8 @@ class CompareDataMixin:
             self.table_cmp_metrics.setItem(0, 0, QTableWidgetItem('参数已变更，结果已失效'))
         self._update_compare_statistics()
         for key in ('range', 'interpolation', 'coarse_difference',
-                    'overview', 'error', 'distribution', 'trajectory', 'algorithms'):
+                    'overview', 'error', 'distribution', 'trajectory',
+                    'algorithms', 'atmosphere'):
             self._set_compare_figure_message(key, '参数已变更，结果已失效')
     def _invalidate_fine_compare_result(self, *_args):
         """Keep a valid coarse result while invalidating fine correction."""
@@ -492,7 +564,8 @@ class CompareDataMixin:
                 getattr(self, 'compare_coarse_mapping', None) is not None
             )
         if getattr(self, 'compare_coarse_mapping', None) is not None:
-            for key in ('overview', 'error', 'distribution', 'trajectory', 'algorithms'):
+            for key in ('overview', 'error', 'distribution', 'trajectory',
+                        'algorithms', 'atmosphere'):
                 self._set_compare_figure_message(
                     key, '修正或野点参数已变化，请重新运行第 2 步精对齐'
                 )
@@ -506,12 +579,17 @@ class CompareDataMixin:
     def _set_compare_figure_message(self, figure_key, message):
         if not hasattr(self, 'compare_figures') or figure_key not in self.compare_figures:
             return
-        figure = self.compare_figures[figure_key]
-        figure.clear()
+        prepare = getattr(self, '_prepare_compare_figure', None)
+        if prepare is not None:
+            figure, canvas = prepare(figure_key)
+        else:
+            figure = self.compare_figures[figure_key]
+            figure.clear()
+            canvas = self.compare_canvases[figure_key]
         axis = figure.add_subplot(111)
         axis.text(0.5, 0.5, message, ha='center', va='center', transform=axis.transAxes)
         axis.set_axis_off()
-        self.compare_canvases[figure_key].draw_idle()
+        canvas.draw_idle()
     def _clear_compare_plots_after_preprocessing(self):
         for key, message in (
             ('raw', '雷达预处理已变化，请重新绘制原始数据'),
@@ -521,6 +599,7 @@ class CompareDataMixin:
             ('distribution', '雷达预处理已变化，请重新执行粗对齐'),
             ('trajectory', '雷达预处理已变化，请重新执行粗对齐'),
             ('algorithms', '雷达预处理已变化，请重新执行粗对齐'),
+            ('atmosphere', '雷达预处理已变化，请重新执行粗对齐'),
         ):
             self._set_compare_figure_message(key, message)
         if hasattr(self, 'table_cmp_metrics'):
@@ -537,7 +616,7 @@ class CompareDataMixin:
         if not hasattr(self, 'spin_cmp_range_start'):
             return
         original = getattr(self, 'compare_test_original_df', None)
-        total = 0 if original is None else len(original)
+        total = self._compare_original_total_samples()
         maximum = max(0, total)
         for spin in (self.spin_cmp_range_start, self.spin_cmp_range_end):
             spin.blockSignals(True)
@@ -554,7 +633,7 @@ class CompareDataMixin:
         self._update_compare_range_label()
     def _compare_range_bounds(self):
         original = getattr(self, 'compare_test_original_df', None)
-        total = 0 if original is None else len(original)
+        total = self._compare_original_total_samples()
         start = min(self.spin_cmp_range_start.value(), total)
         requested_end = self.spin_cmp_range_end.value()
         end = total if requested_end == 0 else min(requested_end, total)
@@ -564,12 +643,30 @@ class CompareDataMixin:
     def _current_compare_radar_df(self):
         if self.compare_test_df is None:
             return None
+        dataframe = self.compare_test_df
         start, end = self._compare_range_bounds()
         indices = getattr(self, 'compare_test_source_indices', None)
-        if indices is None or len(indices) != len(self.compare_test_df):
-            indices = np.arange(len(self.compare_test_df))
+        if indices is None or len(indices) != len(dataframe):
+            if start <= 0 and end >= len(dataframe):
+                return dataframe
+            return dataframe.iloc[start:end]
+        # 只切片不复制整表：调用方随后按列取数，大文件不再每次复制
+        # 几十到几百 MB 再丢弃。
         selected = (indices >= start) & (indices < end)
-        return self.compare_test_df.loc[selected].reset_index(drop=True)
+        if bool(selected.all()):
+            return dataframe
+        return dataframe.loc[selected]
+
+    def _current_compare_radar_selected_count(self):
+        """当前截取范围内的雷达样点数（不复制数据表）。"""
+        if self.compare_test_df is None:
+            return 0
+        start, end = self._compare_range_bounds()
+        total = len(self.compare_test_df)
+        indices = getattr(self, 'compare_test_source_indices', None)
+        if indices is None or len(indices) != total:
+            return max(0, min(end, total) - min(start, total))
+        return int(np.count_nonzero((indices >= start) & (indices < end)))
     def _current_compare_radar_source_indices(self):
         if self.compare_test_df is None:
             return np.array([], dtype=int)
@@ -586,8 +683,7 @@ class CompareDataMixin:
         radar_original = 0 if original is None else len(original)
         radar_filtered = 0 if self.compare_test_df is None else len(self.compare_test_df)
         try:
-            current = self._current_compare_radar_df()
-            radar_selected = 0 if current is None else len(current)
+            radar_selected = self._current_compare_radar_selected_count()
         except ValueError:
             radar_selected = 0
         truth_original = 0 if self.compare_truth_df is None else len(self.compare_truth_df)
@@ -620,11 +716,10 @@ class CompareDataMixin:
         if not hasattr(self, 'lbl_cmp_range_count'):
             return
         original = getattr(self, 'compare_test_original_df', None)
-        total = 0 if original is None else len(original)
+        total = self._compare_original_total_samples()
         try:
             start, end = self._compare_range_bounds()
-            current = self._current_compare_radar_df()
-            selected = 0 if current is None else len(current)
+            selected = self._current_compare_radar_selected_count()
             self.lbl_cmp_range_count.setText(
                 f'交集保留: {selected} / 原始 {total} 样点'
             )
@@ -660,12 +755,19 @@ class CompareDataMixin:
                 mask &= values >= minimum
             if maximum is not None:
                 mask &= values <= maximum
-            self.compare_test_df = original.loc[mask].reset_index(drop=True).copy()
-            self.compare_test_source_indices = np.flatnonzero(mask.to_numpy())
+            self.compare_test_df = original.loc[mask].reset_index(drop=True)
+            original_indices = getattr(
+                self, 'compare_test_original_source_indices', None
+            )
+            if original_indices is None or len(original_indices) != len(original):
+                original_indices = np.arange(len(original), dtype=np.int64)
+            self.compare_test_source_indices = np.asarray(
+                original_indices, dtype=np.int64
+            )[mask.to_numpy()]
             removed = len(original) - len(self.compare_test_df)
             self._refresh_compare_range_controls(reset=False)
             self._mark_compare_preprocessing_changed()
-            processed_count = len(self._current_compare_radar_df())
+            processed_count = self._current_compare_radar_selected_count()
             self.lbl_cmp_test.setText(
                 f'雷达数据: {os.path.basename(self.compare_test_filepath) or "已加载"} '
                 f'({len(self.compare_test_df)} / {len(original)} 行)'
@@ -682,7 +784,14 @@ class CompareDataMixin:
         if original is None:
             return
         self.compare_test_df = original.copy()
-        self.compare_test_source_indices = np.arange(len(original))
+        original_indices = getattr(
+            self, 'compare_test_original_source_indices', None
+        )
+        if original_indices is None or len(original_indices) != len(original):
+            original_indices = np.arange(len(original), dtype=np.int64)
+        self.compare_test_source_indices = np.asarray(
+            original_indices, dtype=np.int64
+        ).copy()
         self.edit_cmp_filter_min.clear()
         self.edit_cmp_filter_max.clear()
         self._refresh_compare_range_controls(reset=False)

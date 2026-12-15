@@ -301,8 +301,91 @@ PAPER_RC_PARAMS = {
 }
 
 
+# ---------------------------------------------------------------------------
+# 紧凑出图档（移植自挂飞试验数据处理项目，用户指定的“更好看”风格）
+#
+# 面向挂飞/外场数据的快速判读：小字号、细线、内向刻度、浅灰网格、
+# 无边框图例、只保留左/下轴线，单图 7.2×4.2 英寸，接近 MATLAB 默认观感。
+# 与 UI/论文档一样，字号/线宽只在这里定义，面板不得手写。
+# ---------------------------------------------------------------------------
+COMPACT_RC_PARAMS = {
+    'font.family': list(_CJK_FONT_STACK),
+    'font.sans-serif': list(_CJK_FONT_STACK),
+    'font.serif': list(_CJK_FONT_STACK),
+    'font.size': 9,
+    'axes.titlesize': 9.5,
+    'axes.titleweight': 'normal',
+    'axes.labelsize': 9,
+    'xtick.labelsize': 8,
+    'ytick.labelsize': 8,
+    'legend.fontsize': 8,
+    'axes.unicode_minus': False,
+    'axes.prop_cycle': cycler(color=CHART_PALETTE),
+    'lines.linewidth': 1.1,
+    'lines.antialiased': True,
+    'figure.dpi': 160,
+    'savefig.dpi': 600,
+    'figure.facecolor': 'white',
+    'axes.facecolor': 'white',
+    'axes.edgecolor': '#4A4A4A',
+    'axes.labelcolor': '#222222',
+    'axes.titlecolor': '#111111',
+    'axes.linewidth': 0.8,
+    'text.color': '#222222',
+    'xtick.color': '#333333',
+    'ytick.color': '#333333',
+    'axes.spines.top': False,
+    'axes.spines.right': False,
+    'xtick.direction': 'in',
+    'ytick.direction': 'in',
+    'xtick.major.size': 3.0,
+    'ytick.major.size': 3.0,
+    'axes.grid': True,
+    'axes.axisbelow': True,
+    'grid.linestyle': '-',
+    'grid.alpha': 0.35,
+    'grid.color': '#B0B0B0',
+    'grid.linewidth': 0.5,
+    'legend.frameon': False,
+    'pdf.fonttype': 42,
+    'ps.fonttype': 42,
+    'svg.fonttype': 'none',
+}
+
+# ---------------------------------------------------------------------------
+# 论文·紧凑档（2026-12-14 用户指定）：
+# 「紧凑 MATLAB 版式 + 论文西文字体」——保留紧凑档的小字号/细线/内向刻度/
+# 浅网格，同时把西文换成 Times、中文换成宋体，导出的图直接可用于报告。
+# ---------------------------------------------------------------------------
+PAPER_COMPACT_RC_PARAMS = dict(COMPACT_RC_PARAMS)
+PAPER_COMPACT_RC_PARAMS.update({
+    'font.family': list(_PAPER_FONT_STACK),
+    'font.serif': list(_PAPER_FONT_STACK),
+    'font.sans-serif': list(_PAPER_FONT_STACK),
+    'mathtext.fontset': 'stix',
+    'savefig.bbox': 'tight',
+    'savefig.pad_inches': 0.04,
+    'lines.solid_capstyle': 'round',
+})
+
+#: 出图档中文名 → profile 键。面板只使用中文名，不散落英文字面量。
+STYLE_PROFILE_LABELS = {
+    '论文·紧凑': 'paper_compact',
+    '紧凑': 'compact',
+    '界面': 'ui',
+    '论文': 'paper',
+}
+
+#: 新建图窗的默认样式档（用户指定：紧凑版式 + 论文西文）。
+DEFAULT_STYLE_LABEL = '论文·紧凑'
+
+
 def get_style_params(profile: str = 'ui'):
-    """按 profile 返回 rcParams 副本：``'ui'`` | ``'paper'``。"""
+    """按 profile 返回 rcParams 副本：compact / paper_compact / ui / paper。"""
+    if profile == 'paper_compact':
+        return dict(PAPER_COMPACT_RC_PARAMS)
+    if profile == 'compact':
+        return dict(COMPACT_RC_PARAMS)
     if profile == 'paper':
         return dict(PAPER_RC_PARAMS)
     if profile == 'ui':

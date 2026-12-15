@@ -25,8 +25,9 @@ from PyQt5.QtWidgets import (
 
 from .settings_store import settings
 from .ui_theme import (
-    SIZES_PX, SPACING_PX, TOKENS, apply_font_roles, qcolor, repolish, set_prop,
-    screen_device_pixel_ratio, set_button_icon, set_text_tone,
+    SIZES_PX, SPACING_PX, TOKENS, apply_font_roles, make_line_icon, qcolor,
+    repolish, set_prop, screen_device_pixel_ratio, set_button_icon,
+    set_text_tone,
 )
 
 # ==========================================================================
@@ -35,8 +36,7 @@ from .ui_theme import (
 
 #: key -> (完整页签名, 说明, 分类 key, 图标 glyph)
 TOOL_SPECS = {
-    'viz':    ('数据可视化处理', '雷达挂飞数据加载、切片、多图绘制与高清导出', 'data',  'viz'),
-    'truth':  ('数据真值复核',   'GPS 真值插值对齐与误差统计批次导出',       'data',  'truth'),
+    'viz':    ('数据复核', '雷达数据版本化处理、多图绘制与 GPS 真值复核',    'data',  'viz'),
     'fmt':    ('格式转换',       'TR 幅相参数 TXT/BIN 严格转换与逐帧校验',   'data',  'fmt'),
     'spectrum': ('频谱分析',     '任意列 FFT、功率谱、瀑布图与周期性跳点诊断', 'data',  'spectrum'),
     'checksum': ('校验计算',    '多算法校验与多进制输入输出，方案可保存重算', 'calc', 'checksum'),
@@ -59,6 +59,15 @@ CATEGORIES = [
     ('record', '记录账本', '记录'),
     ('other',  '其他',     '其他'),
 ]
+
+_CATEGORY_ICONS = {
+    'all': 'home',
+    'data': 'filter',
+    'sim': 'marker',
+    'calc': 'calc',
+    'record': 'file',
+    'other': 'play',
+}
 
 _RECENT_KEY = 'home/recent_tools'
 _FAV_KEY = 'home/favorites'
@@ -112,9 +121,15 @@ def _draw_glyph(kind, painter, rect, color=None):
     def pt(fx, fy):
         return QPointF(x + fx * w, y + fy * h)
 
-    if kind == 'viz':                      # 折线图
+    if kind == 'viz':                      # 折线图 + 真值虚线（数据复核）
         painter.drawPolyline([pt(0.08, 0.75), pt(0.32, 0.45), pt(0.52, 0.6),
                               pt(0.72, 0.3), pt(0.94, 0.42)])
+        dash = QPen(color, 1.6, Qt.DashLine)
+        dash.setCapStyle(Qt.RoundCap)
+        painter.setPen(dash)
+        painter.drawPolyline([pt(0.08, 0.82), pt(0.34, 0.56), pt(0.62, 0.68),
+                              pt(0.94, 0.44)])
+        painter.setPen(pen)
         painter.drawLine(QPointF(x + 0.06 * w, y + 0.2 * h), QPointF(x + 0.06 * w, y + 0.9 * h))
         painter.drawLine(QPointF(x + 0.06 * w, y + 0.9 * h), QPointF(x + 0.96 * w, y + 0.9 * h))
     elif kind == 'truth':                  # 双曲线对齐
@@ -304,8 +319,25 @@ class ElidedLabel(QLabel):
 # 工具卡片
 # ==========================================================================
 
+def _glyph_icon(kind, size=14):
+    """把 ToolIcon 的线性 glyph 渲染成 QIcon（用于最近使用芯片等）。"""
+    from PyQt5.QtGui import QIcon, QPixmap
+    hue = _GLYPH_HUE.get(kind, 1)
+    dpr = screen_device_pixel_ratio()
+    px = max(1, int(round(size * dpr)))
+    pix = QPixmap(px, px)
+    pix.fill(Qt.transparent)
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.Antialiasing, True)
+    painter.scale(px / float(size), px / float(size))
+    _draw_glyph(kind, painter, QRect(1, 1, size - 2, size - 2), TOKENS[f'icon{hue}'])
+    painter.end()
+    pix.setDevicePixelRatio(dpr)
+    return QIcon(pix)
+
+
 class ToolCard(QFrame):
-    """整卡可点；hover 显隐收藏/更多（绝对定位，不改变卡片尺寸）。"""
+    """整卡可点；hover 显隐收藏/更多（不改变卡片尺寸）。"""
 
     def __init__(self, spec_key, tab_name, desc, glyph, favorite=False, parent=None):
         super().__init__(parent)
@@ -322,14 +354,14 @@ class ToolCard(QFrame):
         self.setFixedHeight(SIZES_PX['homeCardH'])
 
         layout = QVBoxLayout()
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(SPACING_PX['sp4'])
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(SPACING_PX['sp3'])
         self.setLayout(layout)
 
         head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(SPACING_PX['sp4'])
-        icon = ToolIcon(glyph)
+        icon = ToolIcon(glyph, size=32)
         head.addWidget(icon)
         name = QLabel(tab_name)
         name.setObjectName('toolCardName')
@@ -339,7 +371,22 @@ class ToolCard(QFrame):
         desc_label = ElidedLabel(2)
         desc_label.setObjectName('toolCardDesc')
         desc_label.set_elided_text(desc)
-        layout.addWidget(desc_label)
+        layout.addWidget(desc_label, 1)
+
+        spec = TOOL_SPECS.get(spec_key)
+        cat_key = spec[2] if spec else 'other'
+        cat_name = next((c[1] for c in CATEGORIES if c[0] == cat_key), '')
+        meta_row = QHBoxLayout()
+        meta_row.setContentsMargins(0, 0, 0, 0)
+        meta_row.setSpacing(SPACING_PX['sp2'])
+        cat_label = QLabel(cat_name)
+        cat_label.setObjectName('toolCardMeta')
+        meta_row.addWidget(cat_label)
+        meta_row.addStretch(1)
+        enter_label = QLabel('打开 →')
+        enter_label.setObjectName('toolCardMeta')
+        meta_row.addWidget(enter_label)
+        layout.addLayout(meta_row)
 
         # ---- hover 操作按钮：纳入标题行，避免绝对坐标定位 ----
         self._actions = QFrame(self)
@@ -553,7 +600,8 @@ class HomePanel(QWidget):
         for key, label, glyph in CATEGORIES:
             item = QListWidgetItem(label)
             item.setData(Qt.UserRole, key)
-            item.setSizeHint(QSize(0, 40))
+            item.setIcon(make_line_icon(_CATEGORY_ICONS.get(key, 'file'), TOKENS['n600'], 16))
+            item.setSizeHint(QSize(0, 38))
             self._category_list.addItem(item)
         self._category_list.setCurrentRow(0)
         self._category_list.currentRowChanged.connect(self._on_category_changed)
@@ -576,20 +624,49 @@ class HomePanel(QWidget):
         body.addWidget(scroll, 1)
         root.addLayout(body, 1)
 
-        # 搜索框：从整条顶栏移到内容区首位（评审 P1-1）——原实现横跨全宽、
-        # 与左侧分类栏和下方卡片不属于同一视觉区，且宽度不贴合内容栅格。
+        # 顶部 Hero 区：标题 + 副标题 + 搜索框对齐成同一视觉带
+        hero = QFrame()
+        hero.setObjectName('homeHero')
+        hero_layout = QHBoxLayout(hero)
+        hero_layout.setContentsMargins(20, 12, 20, 12)
+        hero_layout.setSpacing(16)
+
+        hero_text = QVBoxLayout()
+        hero_text.setContentsMargins(0, 0, 0, 0)
+        hero_text.setSpacing(4)
+
+        title_row = QHBoxLayout()
+        title_row.setContentsMargins(0, 0, 0, 0)
+        title_row.setSpacing(10)
+        hero_title = QLabel('便携化雷达工具箱')
+        hero_title.setObjectName('homeTitle')
+        title_row.addWidget(hero_title)
+        self._home_badge = QLabel('离线单机')
+        self._home_badge.setObjectName('homeBadge')
+        title_row.addWidget(self._home_badge)
+        title_row.addStretch(1)
+        hero_text.addLayout(title_row)
+
+        hero_sub = QLabel('面向外场试验、暗室标定与算法预演的一站式工程工作台')
+        hero_sub.setObjectName('homeSubtitle')
+        hero_text.addWidget(hero_sub)
+        hero_layout.addLayout(hero_text, 1)
+
         self.search = QLineEdit()
         self.search.setObjectName('homeSearch')
         self.search.setPlaceholderText('搜索工具名称、说明或分类')
         self.search.setClearButtonEnabled(True)
+        self.search.addAction(
+            make_line_icon('zoom', TOKENS['n500'], 16),
+            QLineEdit.LeadingPosition,
+        )
         self.search.textChanged.connect(self._on_search_changed)
         self.search.returnPressed.connect(self._open_first_result)
-        self.search.setMaximumWidth(360)
-        _search_row = QHBoxLayout()
-        _search_row.setContentsMargins(0, 0, 0, 0)
-        _search_row.addWidget(self.search, 0)
-        _search_row.addStretch(1)
-        self._content_layout.addLayout(_search_row)
+        self.search.setMinimumWidth(240)
+        self.search.setMaximumWidth(340)
+        hero_layout.addWidget(self.search, 0, Qt.AlignVCenter)
+        self._content_layout.addWidget(hero)
+        self._content_layout.addSpacing(12)
 
         # 最近使用
         self._recent_title = QLabel('最近使用')
@@ -609,64 +686,19 @@ class HomePanel(QWidget):
         self._recent_hint.setContentsMargins(0, 8, 0, 0)
         self._content_layout.addWidget(self._recent_hint)
 
-        self._content_layout.addSpacing(20)
+        self._content_layout.addSpacing(14)
 
         # 区块标题 + 卡片网格
         self._grid_title = QLabel('全部工具')
         self._grid_title.setObjectName('sectionTitle')
         self._content_layout.addWidget(self._grid_title)
-        self._content_layout.addSpacing(12)
+        self._content_layout.addSpacing(10)
 
         self._grid_host = QWidget()
         self._grid_layout = QGridLayout(self._grid_host)
         self._grid_layout.setContentsMargins(0, 0, 0, 0)
-        self._grid_layout.setSpacing(16)
+        self._grid_layout.setSpacing(12)
         self._content_layout.addWidget(self._grid_host)
-
-        # 页脚：工具箱简介 + GitHub 地址（用户需求：写到底部，含 GitHub）
-        self._content_layout.addSpacing(28)
-        footer_sep = QFrame()
-        footer_sep.setObjectName('footerSep')
-        footer_sep.setFixedHeight(1)
-        self._content_layout.addWidget(footer_sep)
-        self._content_layout.addSpacing(12)
-
-        footer = QLabel(
-            '便携化雷达工具箱 · 面向雷达外场试验 / 暗室标定 / 算法预演的离线单机工具集，\n'
-            '覆盖数据可视化、真值复核、干涉仪测向仿真、阵列设计、指标计算、频谱分析、'
-            '格式转换、试验记录、坐标系账本等 12 类工具。数据不出本机。'
-        )
-        footer.setObjectName('pageSubtitle')
-        footer.setWordWrap(True)
-        self._content_layout.addWidget(footer)
-
-        github_row = QHBoxLayout()
-        github_row.setContentsMargins(0, 6, 0, 0)
-        github_label = QLabel('GitHub:')
-        set_text_tone(github_label, 'muted')
-        github_row.addWidget(github_label, 0)
-        # 评审机检 A13：1024 宽下链接文字被度量到 200px 容器（543px 文字放不下），
-        # 展示用短文字，完整地址进 href 与 tooltip。
-        # 机检 A13：QLabel.richText 会让 fontMetrics 度量整个 <a href> 原文，
-        # 在窄容器下永远 warn。改用纯文本 + 手动点击打开，文字只显示短标签。
-        self._github_link = QLabel('GitHub 仓库')
-        self._github_link.setToolTip('点击打开：https://github.com/xiaocamellia/tool-case')
-        self._github_link.setCursor(Qt.PointingHandCursor)
-        self._github_link.setTextInteractionFlags(Qt.TextBrowserInteraction)
-
-        def _open_github(event):
-            if event.button() == Qt.LeftButton:
-                from PyQt5.QtGui import QDesktopServices
-                from PyQt5.QtCore import QUrl
-                QDesktopServices.openUrl(QUrl('https://github.com/xiaocamellia/tool-case'))
-            QLabel.mousePressEvent(self._github_link, event)
-
-        self._github_link.mousePressEvent = _open_github
-        self._github_link.setOpenExternalLinks(True)
-        self._github_link.setTextInteractionFlags(Qt.TextBrowserInteraction)
-        github_row.addWidget(self._github_link, 0)
-        github_row.addStretch(1)
-        self._content_layout.addLayout(github_row)
 
         # 空状态（搜索无结果）
         self._empty = QFrame()
@@ -690,10 +722,56 @@ class HomePanel(QWidget):
 
         self._content_layout.addStretch(1)
 
+        # 页脚：工具箱简介 + GitHub 地址（固定贴底，不悬在半空）
+        self._content_layout.addSpacing(12)
+        footer_sep = QFrame()
+        footer_sep.setObjectName('footerSep')
+        footer_sep.setFixedHeight(1)
+        self._content_layout.addWidget(footer_sep)
+        self._content_layout.addSpacing(8)
+
+        footer = QLabel(
+            '便携化雷达工具箱 · 面向雷达外场试验 / 暗室标定 / 算法预演的离线单机工具集，'
+            '覆盖数据可视化、真值复核、干涉仪测向仿真、阵列设计、指标计算、频谱分析、'
+            '格式转换、试验记录、坐标系账本等工具。数据不出本机。'
+        )
+        footer.setObjectName('pageSubtitle')
+        footer.setWordWrap(True)
+        self._content_layout.addWidget(footer)
+
+        github_row = QHBoxLayout()
+        github_row.setContentsMargins(0, 6, 0, 0)
+        github_row.setSpacing(6)
+        github_label = QLabel('GitHub:')
+        set_text_tone(github_label, 'muted')
+        github_row.addWidget(github_label, 0)
+        self._github_link = QLabel('GitHub 仓库')
+        set_text_tone(self._github_link, 'primary')
+        self._github_link.setToolTip('点击打开：https://github.com/xiaocamellia/tool-case')
+        self._github_link.setCursor(Qt.PointingHandCursor)
+        self._github_link.setTextInteractionFlags(Qt.TextBrowserInteraction)
+
+        def _open_github(event):
+            if event.button() == Qt.LeftButton:
+                from PyQt5.QtGui import QDesktopServices
+                from PyQt5.QtCore import QUrl
+                QDesktopServices.openUrl(QUrl('https://github.com/xiaocamellia/tool-case'))
+            QLabel.mousePressEvent(self._github_link, event)
+
+        self._github_link.mousePressEvent = _open_github
+        self._github_link.setOpenExternalLinks(True)
+        self._github_link.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        github_row.addWidget(self._github_link, 0)
+        github_row.addStretch(1)
+        self._content_layout.addLayout(github_row)
+
     # ---- 数据 ----
     def set_available_names(self, names):
         """由 MainWindow 注入实际存在的页签名（摸鱼游戏可能被隐藏）。"""
         self._available_names = set(names)
+        if hasattr(self, '_home_badge'):
+            count = sum(1 for v in TOOL_SPECS.values() if v[0] in self._available_names)
+            self._home_badge.setText(f'离线单机 · {count} 项工具')
         self.refresh()
 
     def refresh(self):
@@ -717,9 +795,11 @@ class HomePanel(QWidget):
             self._recent_host.show()
             self._recent_hint.hide()
             for key in recents[:_MAX_RECENT]:
-                tab_name = TOOL_SPECS[key][0]
+                tab_name, _desc, _cat, glyph = TOOL_SPECS[key]
                 chip = QPushButton(tab_name)
                 chip.setObjectName('recentChip')
+                chip.setIcon(_glyph_icon(glyph, 14))
+                chip.setIconSize(QSize(14, 14))
                 chip.setCursor(Qt.PointingHandCursor)
                 chip.clicked.connect(lambda _=False, k=key, n=tab_name: self._open_tool(k, n))
                 self._recent_layout.addWidget(chip)
@@ -866,6 +946,7 @@ class HomePanel(QWidget):
                 key = item.data(Qt.UserRole)
                 glyph = next((c[2] for c in CATEGORIES if c[0] == key), '')
                 item.setText(glyph)
+                item.setIcon(make_line_icon('', TOKENS['n600'], 16))
                 item.setTextAlignment(Qt.AlignCenter)
                 item.setToolTip(next((c[1] for c in CATEGORIES if c[0] == key), ''))
         else:
@@ -879,5 +960,6 @@ class HomePanel(QWidget):
                 key = item.data(Qt.UserRole)
                 label = next((c[1] for c in CATEGORIES if c[0] == key), '')
                 item.setText(label)
+                item.setIcon(make_line_icon(_CATEGORY_ICONS.get(key, 'file'), TOKENS['n600'], 16))
                 item.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
                 item.setToolTip('')

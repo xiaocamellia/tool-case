@@ -94,6 +94,153 @@ def _standardized_mse(reference, candidate):
     return float(np.mean(((a - np.mean(a)) / a_std - (b - np.mean(b)) / b_std) ** 2))
 
 
+def _overlap_fit_score(reference, candidate, robust=False):
+    """Score one shift using only samples where both series overlap."""
+    valid = np.isfinite(reference) & np.isfinite(candidate)
+    count = int(np.count_nonzero(valid))
+    if count < 3:
+        return np.inf, 0
+    a = np.asarray(reference[valid], dtype=float)
+    b = np.asarray(candidate[valid], dtype=float)
+    if robust:
+        a = np.clip(a, *np.percentile(a, [5.0, 95.0]))
+        b = np.clip(b, *np.percentile(b, [5.0, 95.0]))
+    a_std = float(np.std(a))
+    b_std = float(np.std(b))
+    if a_std <= 1e-12 or b_std <= 1e-12:
+        return float(np.mean((a - b) ** 2)), count
+    normalized = (a - np.mean(a)) / a_std - (b - np.mean(b)) / b_std
+    return float(np.mean(normalized ** 2)), count
+
+
+def _estimate_fixed_scale_offset(
+    rt, rv, tt, tv, *, scale, base_offset, max_shift_ratio, method, info
+):
+    """Search offsets over the *overlapping* time window only.
+
+    Truth review often compares a short GPS window against a longer radar
+    record.  Both axes are expressed relative to their own first sample, so the
+    GPS window may sit anywhere inside the radar span.  The legacy search only
+    looked at ``±max_shift_ratio`` of the radar length and required a large
+    fraction of the radar length to overlap; with a short GPS window that made
+    every candidate score invalid and silently returned offset 0.  Here the
+    search spans the whole feasible overlap range and each candidate is scored
+    on its own overlapping samples.
+    """
+    ref_duration = float(rt[-1] - rt[0])
+    truth_duration = float(tt[-1] - tt[0])
+    if len(rt) > 4096:
+        indices = np.linspace(0, len(rt) - 1, 4096).astype(int)
+        search_time = rt[indices]
+        search_values = rv[indices]
+    else:
+        search_time = rt
+        search_values = rv
+    finite_ref = int(np.count_nonzero(np.isfinite(search_values)))
+    if finite_ref < 3:
+        return info
+
+    # Offsets for which the query range intersects the GPS time range at all.
+    feasible_low = float(tt[0] - scale * rt[-1])
+    feasible_high = float(tt[-1] - scale * rt[0])
+    if feasible_low > feasible_high:
+        return info
+    center = min(max(float(base_offset), feasible_low), feasible_high)
+    max_shift = (
+        max(0.0, float(max_shift_ratio))
+        * max(ref_duration, truth_duration)
+        * max(abs(scale), 1e-12)
+    )
+    low = max(feasible_low, center - max_shift)
+    high = min(feasible_high, center + max_shift)
+    if low > high:
+        low = high = center
+
+    # Require a meaningful part of the maximum possible overlap (the shorter
+    # series), not a fraction of the whole radar record.
+    ref_dt = (
+        float(np.median(np.diff(search_time)))
+        if len(search_time) > 1 else 0.0
+    )
+    if ref_dt > 0:
+        overlap_duration = min(
+            ref_duration * abs(scale), truth_duration
+        )
+        capacity = int(
+            np.floor(overlap_duration / (ref_dt * abs(scale))) + 1
+        )
+        max_overlap = min(finite_ref, max(1, capacity))
+    else:
+        max_overlap = finite_ref
+    min_valid = max(3, int(np.ceil(0.25 * max_overlap)))
+    robust = method == 'robust_xcorr'
+
+    def evaluate(offset):
+        query = scale * search_time + offset
+        candidate = np.interp(query, tt, tv, left=np.nan, right=np.nan)
+        valid = np.isfinite(search_values) & np.isfinite(candidate)
+        if int(np.count_nonzero(valid)) < min_valid:
+            return np.inf
+        score, _count = _overlap_fit_score(
+            search_values, candidate, robust=robust
+        )
+        return score
+
+    grid = (
+        np.linspace(low, high, 161)
+        if high > low else np.array([low], dtype=float)
+    )
+    best_offset = center
+    best_score = np.inf
+    for candidate_offset in grid:
+        score = evaluate(float(candidate_offset))
+        if score < best_score:
+            best_score = score
+            best_offset = float(candidate_offset)
+    if not np.isfinite(best_score):
+        # No shift produced a usable overlap — keep the explicit mapping so
+        # the upper layer can report "no overlapping time range".
+        info['query_offset_s'] = float(center)
+        return info
+
+    step = (high - low) / max(1, len(grid) - 1)
+    for _ in range(4):
+        if step <= 0:
+            break
+        refine_low = max(low, best_offset - step)
+        refine_high = min(high, best_offset + step)
+        if refine_high <= refine_low:
+            break
+        points = np.linspace(refine_low, refine_high, 25)
+        for candidate_offset in points:
+            score = evaluate(float(candidate_offset))
+            if score < best_score:
+                best_score = score
+                best_offset = float(candidate_offset)
+        step = (refine_high - refine_low) / (len(points) - 1)
+
+    info['query_offset_s'] = float(best_offset)
+    delta = float(best_offset - base_offset)
+    time_shift = -delta / max(abs(scale), 1e-12)
+    original_dt = (
+        float(np.median(np.diff(rt))) if len(rt) > 1 else 0.0
+    )
+    if method in ('xcorr', 'robust_xcorr'):
+        info.update({
+            'time_shift_s': time_shift,
+            'lag_samples': (
+                int(round(time_shift / original_dt))
+                if original_dt > 0 else 0
+            ),
+        })
+    else:
+        info.update({
+            'time_shift_s': time_shift,
+            'fit_score': float(best_score),
+        })
+    return info
+
+
 def estimate_time_mapping(
     reference_time,
     reference_values,
@@ -134,6 +281,21 @@ def estimate_time_mapping(
     }
     if method in ('single_point', 'resample'):
         return info
+    if method not in ('xcorr', 'robust_xcorr', 'least_squares_time'):
+        raise ValueError(f'不支持的对齐方法: {method}')
+
+    # Truth review fixes scale=1 and may compare two different-length time
+    # windows.  Use an overlap-only search there; keep the legacy full-series
+    # behaviour for callers that allow free scaling.
+    if fixed_scale is not None:
+        return _estimate_fixed_scale_offset(
+            rt, rv, tt, tv,
+            scale=scale,
+            base_offset=offset,
+            max_shift_ratio=max_shift_ratio,
+            method=method,
+            info=info,
+        )
 
     if method in ('xcorr', 'robust_xcorr'):
         if len(rt) > 4096:

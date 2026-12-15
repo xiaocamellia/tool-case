@@ -1,4 +1,4 @@
-﻿"""频谱分析面板离屏冒烟测试：加载、参数、后台计算与绘图渲染。"""
+"""频谱分析面板离屏冒烟测试：加载、参数、后台计算与绘图渲染。"""
 
 from __future__ import annotations
 
@@ -65,6 +65,19 @@ class SpectrumPanelTests(unittest.TestCase):
         item = self.panel._selected_column()
         self.assertIsNotNone(item)
         self.assertEqual(item[0], 'time_s')
+
+    def test_large_dataset_load_runs_in_background(self):
+        """大文件加载在后台线程执行，完成后列信息回到 UI。"""
+        with mock.patch.object(spectrum_panel_module, '_ASYNC_LOAD_BYTES', 1):
+            self.panel.load_dataset_path(self.csv_path)
+            self.assertIsNotNone(self.panel._load_thread)
+            deadline = 0
+            while self.panel._load_thread is not None and deadline < 500:
+                self.app.processEvents()
+                deadline += 1
+            self.assertIsNone(self.panel._load_thread)
+            self.assertEqual(self.panel.list_columns.count(), 3)
+            self.assertTrue(self.panel.btn_load.isEnabled())
 
     def test_derive_fs_from_time_column(self):
         self.panel.load_dataset_path(self.csv_path)

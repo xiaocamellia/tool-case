@@ -2,6 +2,10 @@
 import math
 import numpy as np
 import pandas as pd
+from matplotlib.figure import Figure
+from matplotlib.backends.backend_qt5agg import (
+    FigureCanvasQTAgg as FigureCanvas,
+)
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QAbstractItemView, QDialog, QDialogButtonBox, QHeaderView, QLabel, QMessageBox, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
@@ -10,12 +14,30 @@ from .ui_layout import fill_tooltip
 from .error_ui import handle_ui_exception
 from .logger import get_logger
 from .plotting import style_axes_legend
+from .figure_window import clear_figure_safely, is_qt_object_alive
 from .compare_core import (
     METRIC_BY_KEY, _decimate_plot_arrays
 )
 logger = get_logger("compare_analysis")
 
 class ComparePlotMixin:
+    def _ensure_compare_canvas(self, key):
+        """返回仍有效的画布；若 Qt 对象已销毁则重建，避免访问已删除 C++ 对象。"""
+        canvas = self.compare_canvases.get(key)
+        if not is_qt_object_alive(canvas):
+            figure = Figure(figsize=(11, 5.5), dpi=110, facecolor='white')
+            self.compare_figures[key] = figure
+            canvas = FigureCanvas(figure)
+            self.compare_canvases[key] = canvas
+        return canvas
+
+    def _prepare_compare_figure(self, key):
+        """取得可安全重绘的 (figure, canvas)，必要时重建失效画布。"""
+        canvas = self._ensure_compare_canvas(key)
+        figure = self.compare_figures.get(key) or canvas.figure
+        clear_figure_safely(figure, canvas)
+        return figure, canvas
+
     def _render_compare_results(
         self, radar_sample, truth_sample, gps_interpolated_sample, results,
         mapping, alignment_candidates):
@@ -28,6 +50,9 @@ class ComparePlotMixin:
             truth_sample, gps_interpolated_sample, results
         )
         self._plot_coarse_difference(results, radar_sample, title='精对齐后差值')
+        self._plot_atmosphere_correction(
+            results, getattr(self, 'compare_last_metrics', None)
+        )
         self._plot_metric_grid('overview', results, radar_sample, mode='overview')
         self._plot_metric_grid('error', results, radar_sample, mode='error')
         self._plot_metric_grid('distribution', results, radar_sample, mode='distribution')
@@ -43,6 +68,11 @@ class ComparePlotMixin:
             f"插值方式: {self.combo_cmp_interpolation.currentText()}",
             self._compare_rate_summary_line(),
         ]
+        overlap_line = self._compare_overlap_line(
+            getattr(self, 'compare_last_metrics', None)
+        )
+        if overlap_line:
+            lines.append(overlap_line)
         outlier = (self.compare_last_metrics or {}).get('outlier_removal')
         if outlier:
             for dimension in outlier.get('dimensions', ()):
@@ -69,6 +99,11 @@ class ComparePlotMixin:
             metrics = item['metrics']
             lines.append(f"{item['config']['label']}: RMSE={metrics['rmse']:.6g} MAE={metrics['mae']:.6g} P95={metrics['p95_abs']:.6g}")
         self.txt_cmp_stats.setPlainText('\n'.join(lines))
+        self._mark_compare_figures_rendered(
+            'raw', 'range', 'interpolation', 'coarse_difference',
+            'atmosphere', 'overview', 'error', 'distribution', 'trajectory',
+            'algorithms',
+        )
     def _render_coarse_results(self, output):
         results = output['metric_results']
         radar_time_s = np.asarray(output['radar_sample'], dtype=float) / (
@@ -83,6 +118,9 @@ class ComparePlotMixin:
             'overview', results, output['radar_sample'], mode='overview'
         )
         self._plot_coarse_difference(results, output['radar_sample'])
+        self._plot_atmosphere_correction(
+            results, output['metrics_summary']
+        )
         self._fill_metrics_table(results)
         mapping = output['mapping']
         reference = results[output['metrics_summary']['reference_metric']]
@@ -100,11 +138,20 @@ class ComparePlotMixin:
             f"粗对齐偏移: {mapping['query_offset_samples']:+.6g} 雷达目标样点",
             f"参考维度平均差值: {reference['metrics']['mean_error']:.6g} "
             f"{reference['config']['unit']}",
+        ]
+        overlap_line = self._compare_overlap_line(summary)
+        if overlap_line:
+            lines.append(overlap_line)
+        lines.extend([
             '',
             '请根据“粗对齐差值”图设置雷达修正，然后运行第 2 步精对齐。',
-        ]
+        ])
         self.txt_cmp_stats.setPlainText('\n'.join(lines))
-        self.tabs_cmp_results.setCurrentIndex(3)
+        self._mark_compare_figures_rendered(
+            'raw', 'range', 'interpolation', 'overview', 'coarse_difference',
+            'atmosphere',
+        )
+        self._open_compare_figure('coarse_difference')
 
     def _compare_rate_summary_line(self, metrics_summary=None):
         """Human-readable dual-rate line for stats panels."""
@@ -132,6 +179,34 @@ class ComparePlotMixin:
             f'频率: 雷达现有={fmt(existing_radar)} → 目标={fmt(target_radar)}; '
             f'GPS现有={gps_existing_text} → 目标={fmt(target_gps)}'
         )
+
+    @staticmethod
+    def _compare_overlap_line(metrics_summary):
+        """粗/精对齐只统计重叠区间：显示区间与样点数，便于核对。"""
+        if not metrics_summary:
+            return ''
+        samples = metrics_summary.get('alignment_overlap_samples')
+        if samples is None:
+            return ''
+        text = f'对齐重叠: {int(samples)} 样点'
+        total = metrics_summary.get('radar_target_samples_total')
+        if total:
+            text += f' / 雷达目标 {int(total)} 点'
+        start = metrics_summary.get('alignment_overlap_start_s')
+        end = metrics_summary.get('alignment_overlap_end_s')
+        try:
+            if (
+                start is not None and end is not None
+                and np.isfinite(float(start)) and np.isfinite(float(end))
+            ):
+                text += (
+                    f'（雷达相对时间 {float(start):.3f}–'
+                    f'{float(end):.3f} s）'
+                )
+        except (TypeError, ValueError):
+            pass
+        return text
+
     def plot_compare_raw_data(self, checked=False, show_errors=True):
         del checked
         if self.compare_test_df is None or self.compare_truth_df is None:
@@ -184,7 +259,8 @@ class ComparePlotMixin:
                 }
             self._plot_raw_data(radar_time_s, gps_time_s, raw_results)
             self._plot_range_comparison(raw_results)
-            self.tabs_cmp_results.setCurrentIndex(0)
+            self._mark_compare_figures_rendered('raw', 'range')
+            self._open_compare_figure('raw')
             self.status_label.setText('已按真实 GPS 时间位置绘制未对齐、未修正的原始数据')
         except Exception as exc:
             if show_errors:
@@ -194,8 +270,7 @@ class ComparePlotMixin:
             else:
                 raise
     def _plot_raw_data(self, radar_time_s, gps_time_s, results):
-        figure = self.compare_figures['raw']
-        figure.clear()
+        figure, canvas = self._prepare_compare_figure('raw')
         count = len(results)
         columns = 2 if count > 1 else 1
         rows = int(math.ceil(count / columns))
@@ -216,10 +291,9 @@ class ComparePlotMixin:
             style_axes_legend(ax)
             ax.grid(True, linestyle='--', alpha=0.22)
         figure.tight_layout(pad=1.1)
-        self.compare_canvases['raw'].draw_idle()
+        canvas.draw_idle()
     def _plot_range_comparison(self, results):
-        figure = self.compare_figures['range']
-        figure.clear()
+        figure, canvas = self._prepare_compare_figure('range')
         original = getattr(self, 'compare_test_original_df', None)
         if original is None:
             original = self.compare_test_df
@@ -233,7 +307,12 @@ class ComparePlotMixin:
             original_values = pd.to_numeric(
                 original[config['radar_col']], errors='coerce'
             ).to_numpy(dtype=float)
-            original_indices = np.arange(len(original_values), dtype=float)
+            base_indices = getattr(
+                self, 'compare_test_original_source_indices', None
+            )
+            if base_indices is None or len(base_indices) != len(original_values):
+                base_indices = np.arange(len(original_values), dtype=np.int64)
+            original_indices = np.asarray(base_indices, dtype=float)
             # Prefer pre-resample source values so the x-axis stays on
             # original radar sample indices after dual-rate resampling.
             current_values = np.asarray(
@@ -264,11 +343,10 @@ class ComparePlotMixin:
             style_axes_legend(axis)
             axis.grid(True, linestyle='--', alpha=0.22)
         figure.tight_layout(pad=1.1)
-        self.compare_canvases['range'].draw_idle()
+        canvas.draw_idle()
     def _plot_interpolation_comparison(
         self, truth_sample, gps_interpolated_sample, results):
-        figure = self.compare_figures['interpolation']
-        figure.clear()
+        figure, canvas = self._prepare_compare_figure('interpolation')
         count = len(results)
         columns = 2 if count > 1 else 1
         rows = int(math.ceil(count / columns))
@@ -295,11 +373,10 @@ class ComparePlotMixin:
             style_axes_legend(axis)
             axis.grid(True, linestyle='--', alpha=0.22)
         figure.tight_layout(pad=1.1)
-        self.compare_canvases['interpolation'].draw_idle()
+        canvas.draw_idle()
     def _plot_coarse_difference(self, results, sample_axis,
                                 title='粗对齐后雷达 - GPS 差值'):
-        figure = self.compare_figures['coarse_difference']
-        figure.clear()
+        figure, canvas = self._prepare_compare_figure('coarse_difference')
         count = len(results)
         columns = 2 if count > 1 else 1
         rows = int(math.ceil(count / columns))
@@ -320,10 +397,9 @@ class ComparePlotMixin:
             axis.set_ylabel(f"差值 ({item['config']['unit']})")
             axis.grid(True, linestyle='--', alpha=0.22)
         figure.tight_layout(pad=1.1)
-        self.compare_canvases['coarse_difference'].draw_idle()
+        canvas.draw_idle()
     def _plot_metric_grid(self, figure_key, results, sample_axis, mode):
-        figure = self.compare_figures[figure_key]
-        figure.clear()
+        figure, canvas = self._prepare_compare_figure(figure_key)
         count = len(results)
         columns = 2 if count > 1 else 1
         rows = int(math.ceil(count / columns))
@@ -358,10 +434,93 @@ class ComparePlotMixin:
                 ax.set_xlabel('对齐后雷达样点索引')
             ax.grid(True, linestyle='--', alpha=0.22)
         figure.tight_layout(pad=1.1)
-        self.compare_canvases[figure_key].draw_idle()
+        canvas.draw_idle()
+    def _plot_atmosphere_correction(self, results, summary=None):
+        """Plot the per-sample range delay actually subtracted from radar range."""
+        figure, canvas = self._prepare_compare_figure('atmosphere')
+        distance = results.get('distance') if results else None
+        delay = None if distance is None else distance.get('atmosphere_delay')
+        if delay is None:
+            axis = figure.add_subplot(111)
+            axis.text(
+                0.5, 0.5,
+                '未启用大气修正\n在操作条「大气修正…」中启用后再执行对齐，\n'
+                '此处显示逐样点测距时延修正量',
+                ha='center', va='center', transform=axis.transAxes,
+            )
+            axis.set_axis_off()
+            canvas.draw_idle()
+            return
+        delay = np.asarray(delay, dtype=float)
+        ranges = np.asarray(
+            distance.get('raw_radar', distance.get('radar')), dtype=float
+        )
+        if ranges.shape != delay.shape:
+            ranges = np.full_like(delay, np.nan)
+        valid = np.isfinite(delay) & np.isfinite(ranges) & (ranges >= 0.0)
+        if not np.any(valid):
+            axis = figure.add_subplot(111)
+            axis.text(
+                0.5, 0.5, '没有可绘制的大气修正量（有效测距样点不足）',
+                ha='center', va='center', transform=axis.transAxes,
+            )
+            axis.set_axis_off()
+            canvas.draw_idle()
+            return
+        x_km, y_m = _decimate_plot_arrays(
+            ranges[valid] / 1000.0, delay[valid]
+        )
+        axis = figure.add_subplot(111)
+        axis.plot(
+            x_km, y_m, color=CHART_COLORS[0], linewidth=1.2,
+            label='单程时延修正量 ΔR',
+        )
+        mean_delay = float(np.mean(delay[valid]))
+        max_delay = float(np.max(delay[valid]))
+        axis.axhline(
+            mean_delay, color=CHART_COLORS[3], linestyle='--', linewidth=1.0,
+            label=f'平均 {mean_delay:.3f} m',
+        )
+        info = (
+            (summary or getattr(self, 'compare_last_metrics', None) or {})
+            .get('atmosphere_correction') or {}
+        )
+        if info.get('enabled'):
+            model_label = (
+                '路径积分' if info.get('model') == 'path_integral'
+                else '折射率×距离'
+            )
+            axis.set_title(
+                f"大气修正量（距离时延）· {info.get('site_name', '')} · "
+                f"{model_label}"
+            )
+            target_source = {
+                'radar_elevation': '由雷达俯仰角推算',
+                'target_altitude': '按指定目标海拔',
+                'horizontal_site_altitude': '站高水平路径（未用目标高度）',
+            }.get(info.get('target_altitude_source'), '未记录')
+            mean_target = info.get('mean_target_altitude_m')
+            target_text = (
+                f"目标高度均值 {float(mean_target):.0f} m（{target_source}）"
+                if mean_target is not None else f"目标高度来源：{target_source}"
+            )
+            note = (
+                f"站海拔 {float(info.get('site_altitude_m', 0.0)):.0f} m · "
+                f"N_site={float(info.get('n_site', 0.0)):.1f} · "
+                f"{target_text} · "
+                f"平均 {mean_delay:.2f} m · 最大 {max_delay:.2f} m"
+            )
+            figure.text(0.01, 0.01, note, fontsize=8, color='0.35')
+        else:
+            axis.set_title('大气修正量（距离时延）')
+        axis.set_xlabel('雷达斜距 (km)')
+        axis.set_ylabel('传播时延修正量 ΔR (m)')
+        style_axes_legend(axis)
+        axis.grid(True, linestyle='--', alpha=0.22)
+        figure.tight_layout(pad=1.1, rect=(0.0, 0.04, 1.0, 1.0))
+        canvas.draw_idle()
     def _plot_trajectory(self, results):
-        figure = self.compare_figures['trajectory']
-        figure.clear()
+        figure, canvas = self._prepare_compare_figure('trajectory')
         distance = results.get('distance')
         azimuth = results.get('azimuth')
         elevation = results.get('elevation')
@@ -392,10 +551,9 @@ class ComparePlotMixin:
             style_axes_legend(ax)
             ax.grid(True, linestyle='--', alpha=0.22)
         figure.tight_layout(pad=1.1)
-        self.compare_canvases['trajectory'].draw_idle()
+        canvas.draw_idle()
     def _plot_algorithm_comparison(self, candidates):
-        figure = self.compare_figures['algorithms']
-        figure.clear()
+        figure, canvas = self._prepare_compare_figure('algorithms')
         ax = figure.add_subplot(111)
         labels = [item['method'] for item in candidates]
         x = np.arange(len(labels))
@@ -409,7 +567,7 @@ class ComparePlotMixin:
         style_axes_legend(ax)
         ax.grid(True, axis='y', linestyle='--', alpha=0.22)
         figure.tight_layout(pad=1.1)
-        self.compare_canvases['algorithms'].draw_idle()
+        canvas.draw_idle()
     @staticmethod
     def _spherical_to_cartesian(distance, azimuth_deg, elevation_deg):
         azimuth = np.deg2rad(azimuth_deg)

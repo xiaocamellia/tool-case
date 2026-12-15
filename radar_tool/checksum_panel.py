@@ -9,6 +9,7 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QComboBox,
     QFormLayout,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -105,7 +106,13 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
         root.addWidget(splitter, 1)
         # 主操作常驻：左栏在 640 高窗口下要滚动，「计算校验」原先在滚动区
         # 底部、看不见。放到页脚固定一行。
-        root.addLayout(self._calc_row)
+        footer_bar = QFrame()
+        footer_bar.setObjectName('toolbarCard')
+        footer_layout = QHBoxLayout(footer_bar)
+        footer_layout.setContentsMargins(SPACING_PX['sp5'], SPACING_PX['sp3'],
+                                         SPACING_PX['sp5'], SPACING_PX['sp3'])
+        footer_layout.addLayout(self._calc_row)
+        root.addWidget(footer_bar)
         sync_form_label_width(self)
 
     def _responsive_splits(self):
@@ -127,6 +134,7 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
         layout.setContentsMargins(0, 0, 6, 0)
 
         algo_box = QGroupBox("算法与宽度")
+        algo_box.setProperty('dense', 'true')
         form = QFormLayout(algo_box)
         form.setLabelAlignment(Qt.AlignRight)
 
@@ -135,12 +143,14 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
         form.addRow("算法:", self.algorithm_combo)
 
         width_row = QHBoxLayout()
+        width_row.setSpacing(SPACING_PX['sp4'])
         self.width_spin = QSpinBox()
         self.width_spin.setRange(1, 64)
         self.width_spin.setValue(1)
+        self.width_spin.setMaximumWidth(88)
         self.width_spin.setToolTip("校验结果字节数，1~64 自由设置")
         self.width_spin.valueChanged.connect(self._on_width_changed)
-        width_row.addWidget(self.width_spin, 1)
+        width_row.addWidget(self.width_spin, 0)
         self.width_hint = QLabel("")
         set_text_tone(self.width_hint, "muted")
         self.width_hint.setWordWrap(True)
@@ -154,6 +164,7 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
         layout.addWidget(algo_box)
 
         data_box = QGroupBox("数据输入")
+        data_box.setProperty('dense', 'true')
         data_form = QFormLayout(data_box)
         data_form.setLabelAlignment(Qt.AlignRight)
 
@@ -172,7 +183,8 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
             "二进制: 00000001 00000010\n"
             "文本: 直接输入 UTF-8 字符"
         )
-        self.data_edit.setMinimumHeight(140)
+        self.data_edit.setMinimumHeight(92)
+        self.data_edit.setMaximumHeight(112)
         data_form.addRow("数据:", self.data_edit)
 
         self.output_base_combo = QComboBox()
@@ -182,6 +194,7 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
         layout.addWidget(data_box)
 
         action_box = QGroupBox("方案管理")
+        action_box.setProperty('dense', 'true')
         action_layout = QVBoxLayout(action_box)
 
         # 「计算校验 / 清空数据」是页面主操作（见 _init_ui 的页脚固定行）。
@@ -218,7 +231,7 @@ class ChecksumPanel(QWidget, ResponsiveSplitMixin):
         action_layout.addLayout(preset_row)
 
         self.preset_list = QListWidget()
-        self.preset_list.setMinimumHeight(140)
+        self.preset_list.setMinimumHeight(104)
         self.preset_list.setToolTip("选中方案后可载入或删除；改数据后点「计算校验」即可重算")
         self.preset_list.itemDoubleClicked.connect(lambda _item: self._load_selected_preset())
         action_layout.addWidget(self.preset_list)

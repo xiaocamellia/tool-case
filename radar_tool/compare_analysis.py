@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import (
     QGridLayout, QDialog, QDialogButtonBox, QGroupBox, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
     QSizePolicy, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
+    QListWidget, QListWidgetItem,
     QTextEdit,
     QVBoxLayout, QWidget,
 )
@@ -25,6 +26,11 @@ from .ui_theme import make_font, set_text_tone, set_prop, set_variant  # V2 语�
 from .alignment import (
     apply_time_mapping, calculate_error_metrics, estimate_time_mapping,
     interpolate_at,
+)
+from .atmosphere import (
+    DEFAULT_SCALE_HEIGHT_M, MODEL_CHOICES, SITE_PRESETS,
+    normalize_atmosphere_config, range_delay_m, site_preset,
+    standard_surface_weather, surface_summary,
 )
 from .data_loader import DataLoader, read_numeric_table
 from .error_ui import handle_ui_exception
@@ -39,6 +45,7 @@ from .ui_layout import (
     split_panes, sync_form_label_width,
 )
 from .ui_containers import ViewSwitcher
+from .figure_window import FigureWindowManager
 
 logger = get_logger('compare_analysis')
 
@@ -116,6 +123,7 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         left_layout.setSpacing(SPACING_PX['sp2'])
         left_layout.addWidget(self._create_compare_data_group())
         left_layout.addWidget(self._create_compare_mapping_group())
+        self._create_compare_atmosphere_group()
         left_layout.addWidget(self._create_compare_preprocessing_group())
         left_layout.addWidget(self._create_compare_alignment_group())
         left_layout.addStretch(1)
@@ -183,6 +191,7 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
     def _create_compare_data_group(self):
         group = QGroupBox('数据导入')
         layout = QGridLayout(group)
+        self._compare_data_layout = layout
         layout.setContentsMargins(12, 6, 12, 6)
         layout.setVerticalSpacing(SPACING_PX['sp2'])
 
@@ -257,7 +266,10 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         self.spin_cmp_gps_existing.setValue(256.0)
         self.spin_cmp_gps_existing.setSuffix(' ms')
         self.spin_cmp_gps_existing.setMaximumWidth(128)
-        self.spin_cmp_gps_existing.setToolTip('作者 GPS 数据的采样间隔（GPS 时间来源为“帧率”时使用）')
+        self.spin_cmp_gps_existing.setToolTip(
+            'GPS 数据的采样间隔/帧率：时间列模式下会根据所选时间列自动推导，'
+            '也可手动修改；时间来源为“帧率”时直接作为 GPS 时间轴'
+        )
         self.spin_cmp_gps_existing.valueChanged.connect(self._invalidate_compare_result)
         layout.addWidget(self.spin_cmp_gps_existing, 1, 3)
 
@@ -302,7 +314,9 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
 
         layout.addWidget(QLabel('GPS 时间列'), 4, 0)
         self.combo_cmp_truth_time = QComboBox()
-        self.combo_cmp_truth_time.currentIndexChanged.connect(self._invalidate_compare_result)
+        self.combo_cmp_truth_time.currentIndexChanged.connect(
+            self._on_gps_time_column_changed
+        )
         layout.addWidget(self.combo_cmp_truth_time, 4, 1)
 
         layout.addWidget(QLabel('GPS 时间单位'), 4, 2)
@@ -357,10 +371,15 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
 
         layout.addWidget(QLabel('最大平移比例'), 7, 0)
         self.spin_cmp_max_shift_ratio = QDoubleSpinBox()
-        self.spin_cmp_max_shift_ratio.setRange(0.01, 0.80)
+        self.spin_cmp_max_shift_ratio.setRange(0.01, 1.00)
         self.spin_cmp_max_shift_ratio.setSingleStep(0.01)
         self.spin_cmp_max_shift_ratio.setDecimals(2)
-        self.spin_cmp_max_shift_ratio.setValue(0.25)
+        # 1.0 = 覆盖两段时间轴所有可能的重叠位置（雷达通常比 GPS 长）。
+        self.spin_cmp_max_shift_ratio.setValue(1.00)
+        self.spin_cmp_max_shift_ratio.setToolTip(
+            '粗对齐允许的平移范围；1.0 覆盖全部可行的重叠区间，'
+            '精对齐会自动收紧为小幅修正'
+        )
         self.spin_cmp_max_shift_ratio.valueChanged.connect(self._invalidate_compare_result)
         layout.addWidget(self.spin_cmp_max_shift_ratio, 7, 1)
         self.spin_cmp_scale_span = QDoubleSpinBox()
@@ -394,6 +413,15 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
             '从已启用的复核维度中选择多个维度联合剔除野点'
         )
         set_button_icon(self.btn_cmp_outlier_dimensions, 'apply')
+
+        self.btn_cmp_atmosphere = QPushButton('大气修正…')
+        self.btn_cmp_atmosphere.setToolTip(
+            '设置雷达测距的大气折射时延修正（所在地、海拔、气象与修正模型）'
+        )
+        set_button_icon(self.btn_cmp_atmosphere, 'config')
+        self.btn_cmp_atmosphere.clicked.connect(
+            self.open_compare_atmosphere_dialog
+        )
 
         self.btn_cmp_run = QPushButton('第 1 步：粗对齐')
         self.btn_cmp_run.clicked.connect(self.run_compare_coarse_alignment)
@@ -433,6 +461,7 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         for widget in (self.btn_cmp_run, self.btn_cmp_run_fine,
                        self.btn_cmp_export, self.btn_cmp_auto_fill,
                        self.btn_cmp_undo_fill, self.btn_cmp_outlier_dimensions,
+                       self.btn_cmp_atmosphere,
                        self.lbl_cmp_outlier_dimensions):
             actions_layout.addWidget(widget)
         self._compare_actions_bar = actions
@@ -471,11 +500,12 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         # Initial visibility for default GPS 时间来源=时间列.
         self.combo_cmp_truth_time.setEnabled(True)
         self.combo_cmp_truth_time_unit.setEnabled(True)
-        self.spin_cmp_gps_existing.setEnabled(False)
+        self.spin_cmp_gps_existing.setEnabled(True)
         # 宽度收敛：标签允许折行后，本组最小宽由 571px 降到可折叠范围，
         # 左栏才能收到 430px 上下，把宽度让给右侧绘图区（用户反馈：左宽右窄）。
         _compact_form_controls(layout)
         _compact_form_controls(layout)
+        self._update_atmosphere_button()
         return group
 
     def _create_compare_preprocessing_group(self):
@@ -592,6 +622,411 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         _compact_form_controls(layout)
         return group
 
+    # ------------------------------------------------------------------
+    # 大气折射（测距时延）修正
+    # ------------------------------------------------------------------
+
+    def _create_compare_atmosphere_group(self):
+        """Atmosphere correction controls (range delay, radar distance only)."""
+        group = QGroupBox('大气折射修正（雷达测距）')
+        self.group_cmp_atmosphere = group
+        group.setProperty('dense', 'true')
+        layout = QGridLayout(group)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setHorizontalSpacing(SPACING_PX['sp2'])
+        layout.setVerticalSpacing(SPACING_PX['sp2'])
+
+        self.check_cmp_atmo_enabled = QCheckBox('启用修正（仅雷达距离）')
+        self.check_cmp_atmo_enabled.setToolTip(
+            '对雷达测距值扣除对流层折射时延：R_修正 = R_测距 − 1e-6·∫N ds。'
+            '测距值按真空光速换算，实际电波在大气中变慢、折射率 N>0，'
+            '因此未修正的测距值偏大。粗对齐、精对齐均使用修正后的距离；'
+            '关闭时保持原有处理流程不变。'
+        )
+        layout.addWidget(self.check_cmp_atmo_enabled, 0, 0, 1, 2)
+
+        self.lbl_cmp_atmo_info = QLabel('地表 N=--')
+        set_text_tone(self.lbl_cmp_atmo_info, 'muted')
+        self.lbl_cmp_atmo_info.setWordWrap(True)
+        self.lbl_cmp_atmo_info.setToolTip(
+            '按当前气象/海拔计算的地表折射率 N、每公里单程传播时延和等效地球半径因子 k'
+        )
+        layout.addWidget(self.lbl_cmp_atmo_info, 0, 2, 1, 2)
+
+        self.combo_cmp_atmo_site = QComboBox()
+        self.combo_cmp_atmo_site.addItem('自定义', None)
+        for preset in SITE_PRESETS:
+            self.combo_cmp_atmo_site.addItem(
+                preset['name'], preset['name']
+            )
+        compact_combo(self.combo_cmp_atmo_site, min_chars=3)
+        self.combo_cmp_atmo_site.setToolTip(
+            '选择所在地可自动带入典型海拔；海拔与气象仍可手动修改。'
+            '经纬度仅记录到修正配置，不参与折射率计算。'
+        )
+
+        self.combo_cmp_atmo_model = QComboBox()
+        for label, value in MODEL_CHOICES:
+            self.combo_cmp_atmo_model.addItem(label, value)
+        compact_combo(self.combo_cmp_atmo_model, min_chars=4)
+        self.combo_cmp_atmo_model.setToolTip(
+            '路径积分：沿雷达—目标斜路径对折射率积分（推荐，自动计入俯仰角、'
+            '目标高度和地球曲率）。折射率×距离：按附录 B 简化法取目标高度处的'
+            '折射率乘以斜距。'
+        )
+
+        self.spin_cmp_atmo_altitude = _CompactDoubleSpinBox()
+        self.spin_cmp_atmo_altitude.setRange(-500.0, 9000.0)
+        self.spin_cmp_atmo_altitude.setDecimals(1)
+        self.spin_cmp_atmo_altitude.setSingleStep(10.0)
+        self.spin_cmp_atmo_altitude.setSuffix(' m')
+        self.spin_cmp_atmo_altitude.setMaximumWidth(128)
+        self.spin_cmp_atmo_altitude.setToolTip(
+            '雷达站海拔（海平面以上）；用于选择大气折射率剖面，请尽量填写实测海拔'
+        )
+
+        self.spin_cmp_atmo_target_altitude = _CompactDoubleSpinBox()
+        self.spin_cmp_atmo_target_altitude.setRange(-1.0, 30000.0)
+        self.spin_cmp_atmo_target_altitude.setDecimals(1)
+        self.spin_cmp_atmo_target_altitude.setSingleStep(100.0)
+        self.spin_cmp_atmo_target_altitude.setSuffix(' m')
+        self.spin_cmp_atmo_target_altitude.setSpecialValueText('自动')
+        self.spin_cmp_atmo_target_altitude.setValue(-1.0)
+        self.spin_cmp_atmo_target_altitude.setMaximumWidth(128)
+        self.spin_cmp_atmo_target_altitude.setToolTip(
+            '自动：由雷达俯仰角列与斜距推算目标高度（4/3 地球几何）；'
+            '无俯仰角列时按雷达站海拔水平路径处理。也可直接指定目标海拔；'
+            '注意 0 m 表示海平面，不是“自动”（自动是列表首项）。'
+        )
+
+        self.check_cmp_atmo_manual_weather = QCheckBox(
+            '自定义气象（不勾选按 ICAO 标准大气）'
+        )
+        self.check_cmp_atmo_manual_weather.setToolTip(
+            '标准大气按 IEC/ICAO 标准大气由站海拔给出温度与气压，相对湿度取 60%；'
+            '有实测地面气象时勾选并填写，折射率剖面按指数模型向上外推'
+        )
+
+        self.spin_cmp_atmo_temperature = _CompactDoubleSpinBox()
+        self.spin_cmp_atmo_temperature.setRange(-80.0, 60.0)
+        self.spin_cmp_atmo_temperature.setDecimals(1)
+        self.spin_cmp_atmo_temperature.setSuffix(' °C')
+        self.spin_cmp_atmo_temperature.setMaximumWidth(128)
+        self.spin_cmp_atmo_temperature.setToolTip('雷达站地面温度')
+        self.spin_cmp_atmo_pressure = _CompactDoubleSpinBox()
+        self.spin_cmp_atmo_pressure.setRange(100.0, 1200.0)
+        self.spin_cmp_atmo_pressure.setDecimals(1)
+        self.spin_cmp_atmo_pressure.setSingleStep(1.0)
+        self.spin_cmp_atmo_pressure.setSuffix(' hPa')
+        self.spin_cmp_atmo_pressure.setMaximumWidth(128)
+        self.spin_cmp_atmo_pressure.setToolTip('雷达站地面气压')
+        self.spin_cmp_atmo_humidity = _CompactDoubleSpinBox()
+        self.spin_cmp_atmo_humidity.setRange(0.0, 100.0)
+        self.spin_cmp_atmo_humidity.setDecimals(1)
+        self.spin_cmp_atmo_humidity.setSingleStep(5.0)
+        self.spin_cmp_atmo_humidity.setSuffix(' %')
+        self.spin_cmp_atmo_humidity.setMaximumWidth(128)
+        self.spin_cmp_atmo_humidity.setToolTip('雷达站地面相对湿度')
+
+        self.btn_cmp_atmo_standard = QPushButton('恢复标准气象')
+        set_button_icon(self.btn_cmp_atmo_standard, 'back')
+        self.btn_cmp_atmo_standard.setToolTip(
+            '按当前站海拔重新填入 ICAO 标准大气的温度、气压与 60% 湿度'
+        )
+
+        layout.addWidget(QLabel('所在地'), 1, 0)
+        layout.addWidget(self.combo_cmp_atmo_site, 1, 1)
+        layout.addWidget(QLabel('修正模型'), 1, 2)
+        layout.addWidget(self.combo_cmp_atmo_model, 1, 3)
+        layout.addWidget(QLabel('雷达站海拔'), 2, 0)
+        layout.addWidget(self.spin_cmp_atmo_altitude, 2, 1)
+        layout.addWidget(QLabel('目标海拔'), 2, 2)
+        layout.addWidget(self.spin_cmp_atmo_target_altitude, 2, 3)
+        layout.addWidget(self.check_cmp_atmo_manual_weather, 3, 0, 1, 4)
+        layout.addWidget(QLabel('地面温度'), 4, 0)
+        layout.addWidget(self.spin_cmp_atmo_temperature, 4, 1)
+        layout.addWidget(QLabel('地面气压'), 4, 2)
+        layout.addWidget(self.spin_cmp_atmo_pressure, 4, 3)
+        layout.addWidget(QLabel('相对湿度'), 5, 0)
+        layout.addWidget(self.spin_cmp_atmo_humidity, 5, 1)
+        layout.addWidget(self.btn_cmp_atmo_standard, 5, 2, 1, 2)
+        layout.setColumnStretch(1, 1)
+        layout.setColumnStretch(3, 1)
+        _compact_form_controls(layout)
+
+        self._atmosphere_input_widgets = (
+            self.combo_cmp_atmo_site, self.combo_cmp_atmo_model,
+            self.spin_cmp_atmo_altitude, self.spin_cmp_atmo_target_altitude,
+            self.check_cmp_atmo_manual_weather,
+        )
+        self._atmosphere_manual_widgets = (
+            self.spin_cmp_atmo_temperature, self.spin_cmp_atmo_pressure,
+            self.spin_cmp_atmo_humidity, self.btn_cmp_atmo_standard,
+        )
+
+        # Initialise standard weather and enabled state before wiring signals
+        # so construction never invalidates a result.
+        self._sync_atmosphere_standard_weather()
+        self._refresh_atmosphere_widget_states()
+        self._update_atmosphere_info()
+
+        self.check_cmp_atmo_enabled.toggled.connect(
+            self._on_atmosphere_toggled
+        )
+        self.combo_cmp_atmo_site.currentIndexChanged.connect(
+            self._on_atmosphere_site_changed
+        )
+        self.spin_cmp_atmo_altitude.valueChanged.connect(
+            self._on_atmosphere_altitude_changed
+        )
+        self.check_cmp_atmo_manual_weather.toggled.connect(
+            self._on_atmosphere_manual_toggled
+        )
+        self.combo_cmp_atmo_model.currentIndexChanged.connect(
+            self._on_atmosphere_changed
+        )
+        self.spin_cmp_atmo_target_altitude.valueChanged.connect(
+            self._on_atmosphere_changed
+        )
+        for spin in (
+            self.spin_cmp_atmo_temperature, self.spin_cmp_atmo_pressure,
+            self.spin_cmp_atmo_humidity,
+        ):
+            spin.valueChanged.connect(self._on_atmosphere_changed)
+        self.btn_cmp_atmo_standard.clicked.connect(
+            self._restore_atmosphere_standard_weather
+        )
+        group.hide()
+        return group
+
+    def _sync_atmosphere_standard_weather(self):
+        """Fill temperature/pressure/humidity from ICAO standard atmosphere."""
+        if not hasattr(self, 'spin_cmp_atmo_altitude'):
+            return
+        weather = standard_surface_weather(
+            float(self.spin_cmp_atmo_altitude.value())
+        )
+        for spin, value in (
+            (self.spin_cmp_atmo_temperature, weather['temperature_c']),
+            (self.spin_cmp_atmo_pressure, weather['pressure_hpa']),
+            (self.spin_cmp_atmo_humidity, weather['relative_humidity_pct']),
+        ):
+            spin.blockSignals(True)
+            spin.setValue(float(value))
+            spin.blockSignals(False)
+
+    def _restore_atmosphere_standard_weather(self):
+        self.check_cmp_atmo_manual_weather.blockSignals(True)
+        self.check_cmp_atmo_manual_weather.setChecked(False)
+        self.check_cmp_atmo_manual_weather.blockSignals(False)
+        self._sync_atmosphere_standard_weather()
+        self._refresh_atmosphere_widget_states()
+        self._update_atmosphere_info()
+        self._invalidate_after_atmosphere_change()
+
+    def _refresh_atmosphere_widget_states(self):
+        if not hasattr(self, 'check_cmp_atmo_enabled'):
+            return
+        enabled = self.check_cmp_atmo_enabled.isChecked()
+        for widget in self._atmosphere_input_widgets:
+            widget.setEnabled(enabled)
+        manual = self.check_cmp_atmo_manual_weather.isChecked()
+        for widget in self._atmosphere_manual_widgets:
+            widget.setEnabled(enabled and manual)
+        self.lbl_cmp_atmo_info.setEnabled(True)
+
+    def _on_atmosphere_toggled(self, *_args):
+        self._refresh_atmosphere_widget_states()
+        self._update_atmosphere_info()
+        self._invalidate_after_atmosphere_change()
+
+    def _on_atmosphere_site_changed(self, *_args):
+        site_name = self.combo_cmp_atmo_site.currentData()
+        if site_name:
+            preset = site_preset(site_name) or {}
+            if 'altitude_m' in preset:
+                self.spin_cmp_atmo_altitude.blockSignals(True)
+                self.spin_cmp_atmo_altitude.setValue(
+                    float(preset['altitude_m'])
+                )
+                self.spin_cmp_atmo_altitude.blockSignals(False)
+        if not self.check_cmp_atmo_manual_weather.isChecked():
+            self._sync_atmosphere_standard_weather()
+        self._update_atmosphere_info()
+        self._invalidate_after_atmosphere_change()
+
+    def _on_atmosphere_altitude_changed(self, *_args):
+        if not self.check_cmp_atmo_manual_weather.isChecked():
+            self._sync_atmosphere_standard_weather()
+        self._update_atmosphere_info()
+        self._invalidate_after_atmosphere_change()
+
+    def _on_atmosphere_manual_toggled(self, *_args):
+        self._refresh_atmosphere_widget_states()
+        if not self.check_cmp_atmo_manual_weather.isChecked():
+            self._sync_atmosphere_standard_weather()
+        self._update_atmosphere_info()
+        self._invalidate_after_atmosphere_change()
+
+    def _on_atmosphere_changed(self, *_args):
+        self._update_atmosphere_info()
+        self._invalidate_after_atmosphere_change()
+
+    def _invalidate_after_atmosphere_change(self):
+        if getattr(self, '_atmosphere_dialog_open', False):
+            return
+        self._invalidate_compare_result()
+
+    def _update_atmosphere_info(self):
+        if not hasattr(self, 'lbl_cmp_atmo_info'):
+            return
+        try:
+            config = self._compare_atmosphere_config()
+            info = surface_summary(config)
+            delay_100, _profile, _targets = range_delay_m(
+                np.asarray([100_000.0]), config
+            )
+            preview = (
+                float(delay_100[0]) if np.isfinite(delay_100[0]) else float('nan')
+            )
+            text = (
+                f"地表 n≈{1.0 + info['n_site'] * 1e-6:.7f}"
+                f"（N≈{info['n_site']:.1f}） · "
+                f"100 km 修正≈{preview:.2f} m"
+                f"（约 {preview / 100.0:.3f} m/km） · "
+                f"k≈{info['k_factor']:.2f}"
+            )
+            tone = '' if self.check_cmp_atmo_enabled.isChecked() else 'muted'
+        except Exception:
+            text = '大气参数无效'
+            tone = 'danger'
+        self.lbl_cmp_atmo_info.setText(text)
+        set_text_tone(self.lbl_cmp_atmo_info, tone)
+        self._update_atmosphere_button()
+
+    def _update_atmosphere_button(self):
+        button = getattr(self, 'btn_cmp_atmosphere', None)
+        if button is None:
+            return
+        enabled = (
+            hasattr(self, 'check_cmp_atmo_enabled')
+            and self.check_cmp_atmo_enabled.isChecked()
+        )
+        button.setText('大气修正（已启用）…' if enabled else '大气修正…')
+
+    def _compare_atmosphere_config(self):
+        """Read the atmosphere group into a validated plain-dict config."""
+        if not hasattr(self, 'check_cmp_atmo_enabled'):
+            return normalize_atmosphere_config({'enabled': False})
+        site_name = self.combo_cmp_atmo_site.currentData() or '自定义'
+        preset = site_preset(site_name) or {}
+        target_value = float(self.spin_cmp_atmo_target_altitude.value())
+        manual = self.check_cmp_atmo_manual_weather.isChecked()
+        return normalize_atmosphere_config({
+            'enabled': self.check_cmp_atmo_enabled.isChecked(),
+            'model': self.combo_cmp_atmo_model.currentData(),
+            'site_name': site_name,
+            'site_altitude_m': float(self.spin_cmp_atmo_altitude.value()),
+            'site_latitude': preset.get('latitude'),
+            'site_longitude': preset.get('longitude'),
+            'weather_mode': 'manual' if manual else 'standard',
+            'temperature_c': float(self.spin_cmp_atmo_temperature.value()),
+            'pressure_hpa': float(self.spin_cmp_atmo_pressure.value()),
+            'relative_humidity_pct': float(self.spin_cmp_atmo_humidity.value()),
+            'target_altitude_m': None if target_value < 0 else target_value,
+            'scale_height_m': DEFAULT_SCALE_HEIGHT_M,
+        })
+
+    def _apply_atmosphere_config_to_widgets(self, config):
+        """Populate the dialog widgets from a normalised config without signals."""
+        if not hasattr(self, 'check_cmp_atmo_enabled'):
+            return
+        cfg = normalize_atmosphere_config(config)
+        widgets = (
+            self.check_cmp_atmo_enabled, self.combo_cmp_atmo_site,
+            self.combo_cmp_atmo_model, self.spin_cmp_atmo_altitude,
+            self.spin_cmp_atmo_target_altitude,
+            self.check_cmp_atmo_manual_weather,
+            self.spin_cmp_atmo_temperature, self.spin_cmp_atmo_pressure,
+            self.spin_cmp_atmo_humidity,
+        )
+        for widget in widgets:
+            widget.blockSignals(True)
+        try:
+            site_index = self.combo_cmp_atmo_site.findData(cfg['site_name'])
+            if site_index < 0:
+                site_index = self.combo_cmp_atmo_site.findData(None)
+            self.combo_cmp_atmo_site.setCurrentIndex(max(site_index, 0))
+            model_index = self.combo_cmp_atmo_model.findData(cfg['model'])
+            if model_index >= 0:
+                self.combo_cmp_atmo_model.setCurrentIndex(model_index)
+            self.spin_cmp_atmo_altitude.setValue(cfg['site_altitude_m'])
+            self.spin_cmp_atmo_target_altitude.setValue(
+                -1.0 if cfg['target_altitude_m'] is None
+                else float(cfg['target_altitude_m'])
+            )
+            self.check_cmp_atmo_manual_weather.setChecked(
+                cfg['weather_mode'] == 'manual'
+            )
+            self.spin_cmp_atmo_temperature.setValue(cfg['temperature_c'])
+            self.spin_cmp_atmo_pressure.setValue(cfg['pressure_hpa'])
+            self.spin_cmp_atmo_humidity.setValue(cfg['relative_humidity_pct'])
+            self.check_cmp_atmo_enabled.setChecked(cfg['enabled'])
+        finally:
+            for widget in widgets:
+                widget.blockSignals(False)
+        self._refresh_atmosphere_widget_states()
+        self._update_atmosphere_info()
+
+    def open_compare_atmosphere_dialog(self):
+        """Edit the atmosphere correction in a modal dialog (keeps left panel compact)."""
+        if not hasattr(self, 'group_cmp_atmosphere'):
+            self._create_compare_atmosphere_group()
+        group = self.group_cmp_atmosphere
+        before = self._compare_atmosphere_config()
+        dialog = QDialog(self)
+        dialog.setWindowTitle('雷达测距大气折射修正')
+        dialog.setMinimumWidth(520)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(SPACING_PX['sp3'])
+        group.setParent(dialog)
+        group.show()
+        layout.addWidget(group)
+        hint = QLabel(
+            '修正量从雷达测距中扣除（R_修正 = R_测距 − 1e-6·∫N ds），'
+            '粗对齐与精对齐都会使用修正后的距离。\n'
+            'TDD 转发伪码测距：假定输入距离为已扣除转发器/收发时隙固定时延的'
+            '传播斜距；系统固定时延请先在雷达标定或零偏中处理，不要并入大气修正。\n'
+            '目标海拔填 0 m 表示海平面；要由雷达俯仰角推算请选择“自动”。'
+        )
+        set_text_tone(hint, 'muted')
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        self._atmosphere_dialog_open = True
+        try:
+            accepted = dialog.exec_() == QDialog.Accepted
+        finally:
+            self._atmosphere_dialog_open = False
+            layout.removeWidget(group)
+            group.setParent(self)
+            group.hide()
+        if accepted:
+            after = self._compare_atmosphere_config()
+            self._refresh_atmosphere_widget_states()
+            self._update_atmosphere_info()
+            if after != before:
+                self._invalidate_compare_result()
+                self.status_label.setText(
+                    '大气修正参数已更新，请重新执行第 1 步粗对齐'
+                )
+        else:
+            self._apply_atmosphere_config_to_widgets(before)
+
     @staticmethod
     def _make_bias_spin(unit):
         spin = _CompactDoubleSpinBox()
@@ -626,6 +1061,58 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         if self._compare_rate_unit() == 'ms':
             return 1000.0 / value
         return value
+
+    def _sync_gps_existing_from_time(self):
+        """按 GPS 时间列的实际间隔自动填充“GPS 现有帧率”。
+
+        时间列模式下该值只用于展示/导出；用户随时可以手动修改。帧率模式下
+        它直接决定 GPS 时间轴，因此只允许在时间列模式且确有有效时间列时
+        自动推导，避免覆盖用户手填的帧率。
+        """
+        if not hasattr(self, 'spin_cmp_gps_existing'):
+            return
+        dataframe = getattr(self, 'compare_truth_df', None)
+        if dataframe is None:
+            return
+        source = self.combo_cmp_gps_time_source.currentData() or 'column'
+        if source != 'column':
+            return
+        column = self.combo_cmp_truth_time.currentData()
+        if not column or column not in dataframe.columns:
+            return
+        unit = self.combo_cmp_truth_time_unit.currentData()
+        factor = {'s': 1000.0, 'ms': 1.0, 'us': 0.001}.get(unit)
+        if factor is None:
+            return
+        try:
+            values = pd.to_numeric(
+                dataframe[column], errors='coerce'
+            ).to_numpy(dtype=float)
+        except Exception:
+            return
+        values = values[np.isfinite(values)]
+        if len(values) < 2:
+            return
+        diffs = np.diff(values)
+        diffs = diffs[diffs > 0]
+        if len(diffs) == 0:
+            return
+        # 中位数抑制掉包/跳变；时间列按行递增时即典型采样间隔
+        interval_ms = float(np.median(diffs)) * factor
+        if not np.isfinite(interval_ms) or interval_ms <= 0:
+            return
+        if self._compare_rate_unit() == 'ms':
+            value = interval_ms
+        else:
+            value = 1000.0 / interval_ms
+        spin = self.spin_cmp_gps_existing
+        spin.blockSignals(True)
+        spin.setValue(value)
+        spin.blockSignals(False)
+
+    def _on_gps_time_column_changed(self, *_args):
+        self._sync_gps_existing_from_time()
+        self._invalidate_compare_result()
 
     def _on_rate_unit_changed(self):
         """Convert all rate spinboxes between ms and Hz display."""
@@ -663,7 +1150,11 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         column_mode = source == 'column'
         self.combo_cmp_truth_time.setEnabled(column_mode)
         self.combo_cmp_truth_time_unit.setEnabled(column_mode)
-        self.spin_cmp_gps_existing.setEnabled(not column_mode)
+        # 现有帧率在两种时间来源下都可以查看/输入；时间列模式下列自动推导，
+        # 帧率模式下该值直接参与计算。
+        self.spin_cmp_gps_existing.setEnabled(True)
+        if column_mode:
+            self._sync_gps_existing_from_time()
         self._invalidate_compare_result()
 
     def _fill_bias_from_mean_error(self):
@@ -695,31 +1186,175 @@ class CompareAnalysisMixin(CompareDataMixin, CompareWorkerMixin, ComparePlotMixi
         self.btn_cmp_undo_fill.setEnabled(False)
 
     def _create_compare_result_tabs(self):
-        # 布局重置 v2：10 个页签在 1280 宽的右栏（559px）里需要 908px，
-        # 3 个视图被 QTabBar 藏进滚动箭头。右侧栏是窄栏，改用
-        # ViewSwitcher：宽栏左侧列表、窄栏顶部下拉，10 项全部可达。
-        self.tabs_cmp_results = ViewSwitcher()
+        """结果区：图全部外置，页内只留「结果图列表 + 打开/批量」。
+
+        2026-12-14（数据复核合并）：结果图不再嵌入页签，与「数据绘图」
+        一致改为独立图窗（默认论文·紧凑样式）。页面内保留一个列表，
+        标记各结果图是否已生成，可单张或批量打开。
+        """
+        if getattr(self, '_compare_figure_windows', None) is None:
+            self._compare_figure_windows = FigureWindowManager()
         self.compare_figures = {}
         self.compare_canvases = {}
-        for key, title in (
-            ('raw', '原始数据'), ('range', '截取前后'),
-            ('interpolation', 'GPS 时间插值'), ('coarse_difference', '粗对齐差值'),
-            ('overview', '精对齐后对比'),
-            ('error', '误差曲线'), ('distribution', '误差分布'),
-            ('trajectory', '轨迹对比'), ('algorithms', '算法对比'),
-        ):
-            widget = QWidget()
-            layout = QVBoxLayout(widget)
-            layout.setContentsMargins(0, 0, 0, 0)
+        self.compare_figure_titles = {}
+        self.compare_figure_rendered = set()
+        for key, title in self._compare_result_figure_specs():
+            self.compare_figure_titles[key] = title
             figure = Figure(figsize=(11, 5.5), dpi=110, facecolor='white')
             canvas = FigureCanvas(figure)
-            layout.addWidget(make_chart_toolbar(canvas, self))
-            layout.addWidget(canvas, 1)
             self.compare_figures[key] = figure
             self.compare_canvases[key] = canvas
-            self.tabs_cmp_results.addTab(widget, title)
 
-        return self.tabs_cmp_results
+        panel = QWidget()
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(SPACING_PX['sp2'])
+
+        header = QLabel('结果图（独立图窗 · 论文·紧凑样式）')
+        set_text_tone(header, 'primary')
+        layout.addWidget(header)
+
+        self.list_cmp_results = QListWidget()
+        self.list_cmp_results.setAlternatingRowColors(True)
+        self.list_cmp_results.itemDoubleClicked.connect(
+            lambda _item: self._open_selected_compare_figure()
+        )
+        self.list_cmp_results.itemSelectionChanged.connect(
+            self._update_compare_figure_buttons
+        )
+        layout.addWidget(self.list_cmp_results, 1)
+
+        self.btn_cmp_open_figure = QPushButton('打开选中图窗')
+        set_button_icon(self.btn_cmp_open_figure, 'play')
+        style_primary_button(self.btn_cmp_open_figure)
+        self.btn_cmp_open_figure.clicked.connect(
+            self._open_selected_compare_figure
+        )
+
+        self.btn_cmp_open_all = QPushButton('打开全部图窗')
+        set_button_icon(self.btn_cmp_open_all, 'apply')
+        self.btn_cmp_open_all.clicked.connect(self._open_all_compare_figures)
+
+        self.btn_cmp_close_all = QPushButton('关闭全部图窗')
+        set_button_icon(self.btn_cmp_close_all, 'clear')
+        self.btn_cmp_close_all.clicked.connect(self._close_all_compare_figures)
+
+        button_row = QWidget()
+        row_layout = QHBoxLayout(button_row)
+        row_layout.setContentsMargins(0, 0, 0, 0)
+        row_layout.setSpacing(SPACING_PX['sp2'])
+        for button in (
+            self.btn_cmp_open_figure,
+            self.btn_cmp_open_all,
+            self.btn_cmp_close_all,
+        ):
+            button.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+            row_layout.addWidget(button, 0, Qt.AlignLeft)
+        row_layout.addStretch(1)
+        layout.addWidget(button_row)
+
+        hint = QLabel(
+            '复核各阶段的结果图在独立图窗中打开，样式与数据绘图一致'
+            '（Times/宋体、600 dpi PNG+PDF）；导出批次仍按目录一次性写盘。'
+        )
+        set_text_tone(hint, 'muted')
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+
+        self._refresh_compare_figure_list()
+        # 兼容历史属性名：外部脚本/测试曾按 tabs_cmp_results 取结果区。
+        self.tabs_cmp_results = panel
+        return panel
+
+    # ---------- 结果图列表 / 外置图窗 ----------
+
+    _COMPARE_RESULT_SPECS = (
+        ('raw', '原始数据'), ('range', '截取前后'),
+        ('interpolation', 'GPS 时间插值'), ('coarse_difference', '粗对齐差值'),
+        ('overview', '精对齐后对比'),
+        ('error', '误差曲线'), ('distribution', '误差分布'),
+        ('trajectory', '轨迹对比'), ('algorithms', '算法对比'),
+        ('atmosphere', '大气修正量'),
+    )
+
+    @classmethod
+    def _compare_result_figure_specs(cls):
+        return cls._COMPARE_RESULT_SPECS
+
+    def _refresh_compare_figure_list(self):
+        if not hasattr(self, 'list_cmp_results'):
+            return
+        rendered = getattr(self, 'compare_figure_rendered', set())
+        self.list_cmp_results.blockSignals(True)
+        self.list_cmp_results.clear()
+        for key, title in self._compare_result_figure_specs():
+            state = '已生成' if key in rendered else '未生成'
+            item = QListWidgetItem(f'{title} · {state}')
+            item.setData(Qt.UserRole, key)
+            item.setToolTip('双击在独立图窗中打开')
+            self.list_cmp_results.addItem(item)
+        self.list_cmp_results.blockSignals(False)
+        self._update_compare_figure_buttons()
+
+    def _update_compare_figure_buttons(self):
+        if not hasattr(self, 'btn_cmp_open_figure'):
+            return
+        selected = self.list_cmp_results.currentRow() >= 0
+        self.btn_cmp_open_figure.setEnabled(selected)
+        rendered = getattr(self, 'compare_figure_rendered', set())
+        self.btn_cmp_open_all.setEnabled(bool(rendered))
+
+    def _mark_compare_figures_rendered(self, *keys):
+        changed = False
+        for key in keys:
+            if key in self.compare_figures and key not in self.compare_figure_rendered:
+                self.compare_figure_rendered.add(key)
+                changed = True
+        if changed:
+            self._refresh_compare_figure_list()
+
+    def _selected_compare_figure_key(self):
+        item = self.list_cmp_results.currentItem()
+        if item is None:
+            return None
+        return item.data(Qt.UserRole)
+
+    def _open_selected_compare_figure(self):
+        key = self._selected_compare_figure_key()
+        if key is not None:
+            self._open_compare_figure(key)
+
+    def _open_compare_figure(self, key):
+        ensure = getattr(self, '_ensure_compare_canvas', None)
+        canvas = (
+            ensure(key) if ensure is not None
+            else self.compare_canvases.get(key)
+        )
+        if canvas is None:
+            return
+        title = self.compare_figure_titles.get(key, key)
+        self._compare_figure_windows.show(
+            f'cmp_{key}',
+            canvas,
+            f'真值复核 · {title}',
+            parent=self,
+            profile='paper_compact',
+            default_base=None,
+        )
+        canvas.draw()
+
+    def _open_all_compare_figures(self):
+        opened = 0
+        for key, _title in self._compare_result_figure_specs():
+            if key in self.compare_figure_rendered:
+                self._open_compare_figure(key)
+                opened += 1
+        if opened:
+            self.status_label.setText(f'已打开 {opened} 张结果图窗')
+
+    def _close_all_compare_figures(self):
+        self._compare_figure_windows.close_all()
+        self.status_label.setText('已关闭全部结果图窗')
 
     def _create_compare_stats_panel(self):
         """数据统计：从右侧绘图页签移出，落到左栏下半区（纵向两栏结构）。"""

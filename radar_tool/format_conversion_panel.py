@@ -297,11 +297,12 @@ class FormatConversionPanel(QWidget, ResponsiveSplitMixin):
         layout.setContentsMargins(0, 0, 0, 0)
 
         summary_row = QHBoxLayout()
+        summary_row.setSpacing(10)
         self.summary_labels = []
         for caption in ('有效行', '帧数', 'BIN 字节', '协议状态'):
             label = QLabel(f'{caption}\n--')
             label.setAlignment(Qt.AlignCenter)
-            label.setMinimumHeight(54)
+            label.setMinimumHeight(58)
             label.setObjectName('summaryTile')
             summary_row.addWidget(label, 1)
             self.summary_labels.append(label)
@@ -312,6 +313,7 @@ class FormatConversionPanel(QWidget, ResponsiveSplitMixin):
         self.frame_table = QTableWidget(0, 5)
         self.frame_table.setHorizontalHeaderLabels(
             ('包序号', '类型', '温度字节', '累加和', '说明'))
+        self.frame_table.verticalHeader().setVisible(False)
         self.frame_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.frame_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.frame_table.setAlternatingRowColors(True)

@@ -86,6 +86,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         
         # ===== 顶部控制栏 =====
         ctrl_group = QGroupBox('仿真控制')
+        ctrl_group.setProperty('dense', 'true')
         ctrl_layout = QHBoxLayout(ctrl_group)
         
         self.btn_run = QPushButton('开始仿真')
@@ -343,10 +344,7 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         self.target_table = QTableWidget()
         self.target_table.setColumnCount(5)
         self.target_table.setHorizontalHeaderLabels(['方位°', '俯仰°', '频率kHz', '幅度', 'SNR'])
-        # 5 列全部可见：等分 stretch（原先按内容定宽把末两列推出视口）。
-        target_header = self.target_table.horizontalHeader()
-        target_header.setSectionResizeMode(QHeaderView.Stretch)
-        target_header.setMinimumSectionSize(56)
+        fit_columns_to_content(self.target_table, extra=28, min_section=54)
         self.target_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         set_table_height(self.target_table, visible_rows=5)
         self.target_table.itemChanged.connect(self._on_target_cell_changed)
@@ -398,10 +396,10 @@ class InterferometerSimPanel(SimulationResultMixin, SimulationPlotMixin,
         nonideal_layout.addWidget(self.spin_freq_offset, 3, 1)
         nonideal_layout.addWidget(QLabel('Hz RMS'), 3, 2)
 
-        # 组内 4 行 × (控件高 28 + 间距 8) + 组框内距 32 → 最小高 ≈ 176
+        # 组内 4 行 × (控件高 28 + 间距 8) + 组框内距 48 → 最小高 ≈ 196
         nonideal_group.setMinimumHeight(
             SIZES_PX['tableHdrH'] + 4 * (SIZES_PX['hSm'] + SPACING_PX['sp4'])
-            + 2 * SPACING_PX['sp5'])
+            + 2 * SPACING_PX['sp6'] + SPACING_PX['sp4'])
         layout.addWidget(nonideal_group, 6, 0, 1, 4)
         
         self._align_form_labels(group)

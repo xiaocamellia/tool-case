@@ -124,18 +124,39 @@ class CompareExportMixin:
             label = item['config']['label']
             radar_columns[f'雷达{label}原始(radar_{key}_raw)'] = item['raw_radar']
             final_columns[f'雷达{label}原始(radar_{key}_raw)'] = item['raw_radar']
+            raw_values = np.asarray(item['raw_radar'], dtype=float)
+            delay_values = item.get('atmosphere_delay')
+            if delay_values is not None:
+                delay_values = np.asarray(delay_values, dtype=float)
+                corrected_values = raw_values - delay_values
+                final_columns[
+                    f'大气时延修正量(atmosphere_delay_{key}_m)'
+                ] = delay_values
+                radar_columns[
+                    f'雷达{label}大气修正后(radar_{key}_atmosphere_corrected)'
+                ] = item.get('raw_radar_atmosphere_corrected', corrected_values)
+            else:
+                corrected_values = raw_values
             final_columns[f'雷达{label}修正后(radar_{key}_corrected)'] = (
-                np.asarray(item['raw_radar'], dtype=float)
-                + float(item['config']['radar_bias'])
+                corrected_values + float(item['config']['radar_bias'])
             )
             final_columns[f'GPS{label}粗对齐(gps_{key}_coarse_aligned)'] = (
                 coarse['metric_results'][key]['truth']
             )
             final_columns[f'GPS{label}精对齐(gps_{key}_fine_aligned)'] = item['truth']
             final_columns[f'{label}精对齐误差(error_{key})'] = item['error']
+            coarse_item = coarse['metric_results'][key]
             coarse_columns[f'雷达{label}原始(radar_{key}_raw)'] = (
-                coarse['metric_results'][key]['radar']
+                coarse_item.get('raw_radar', coarse_item['radar'])
             )
+            coarse_delay = coarse_item.get('atmosphere_delay')
+            if coarse_delay is not None:
+                coarse_columns[
+                    f'大气时延修正量(atmosphere_delay_{key}_m)'
+                ] = np.asarray(coarse_delay, dtype=float)
+                coarse_columns[
+                    f'雷达{label}大气修正后(radar_{key}_atmosphere_corrected)'
+                ] = coarse_item['radar']
             coarse_columns[f'GPS{label}粗对齐(gps_{key}_coarse_aligned)'] = (
                 coarse['metric_results'][key]['truth']
             )
@@ -299,6 +320,9 @@ class CompareExportMixin:
                     'outlier_removal': self.compare_last_metrics.get(
                         'outlier_removal', {}
                     ),
+                    'atmosphere_correction': self.compare_last_metrics.get(
+                        'atmosphere_correction', {}
+                    ),
                     'rate_configuration': {
                         'radar_existing_hz': self.compare_last_metrics.get(
                             'radar_existing_hz'
@@ -371,6 +395,7 @@ class CompareExportMixin:
                     ('distribution', '图件_07_误差分布.png'),
                     ('trajectory', '图件_08_轨迹对比.png'),
                     ('algorithms', '图件_09_算法对比.png'),
+                    ('atmosphere', '图件_10_大气修正量.png'),
                 ):
                     export_figure(
                         self.compare_figures[key],

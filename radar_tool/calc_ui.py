@@ -9,7 +9,8 @@ from PyQt5.QtCore import Qt
 from .ui_theme import set_button_icon, style_calc_button
 from .ui_theme import set_variant, SPACING_PX
 from .ui_layout import (
-    ResponsiveSplitMixin, sync_form_label_width, toggle_grid_row,
+    FlowLayout, ResponsiveSplitMixin, bounded_scroll, sync_form_label_width,
+    toggle_grid_row,
 )
 from .ui_result_card import PageHeader, ResultCard
 from .fmt import num, num_fixed, count
@@ -52,18 +53,22 @@ class CalcPanel(QWidget, ResponsiveSplitMixin):
         # 主区域
         splitter = QSplitter(Qt.Horizontal)
 
-        # 左侧导航
-        nav_widget = QWidget()
-        nav_layout = QVBoxLayout(nav_widget)
-        nav_layout.setContentsMargins(0, 0, 0, 0)
-        nav_layout.setSpacing(SPACING_PX['sp4'])
+        # 左侧导航卡片
+        nav_card = QFrame()
+        nav_card.setObjectName('card')
+        nav_card.setMinimumWidth(168)
+        nav_card.setMaximumWidth(230)
+        nav_layout = QVBoxLayout(nav_card)
+        nav_layout.setContentsMargins(SPACING_PX['sp4'], SPACING_PX['sp5'],
+                                      SPACING_PX['sp4'], SPACING_PX['sp4'])
+        nav_layout.setSpacing(SPACING_PX['sp3'])
         nav_label = QLabel('计算器分类')
-        nav_label.setObjectName('textMuted')
+        nav_label.setObjectName('textStrong')
+        nav_label.setContentsMargins(SPACING_PX['sp3'], 0, 0, 0)
         nav_layout.addWidget(nav_label)
 
         self.nav_list = QListWidget()
-        self.nav_list.setMinimumWidth(160)
-        self.nav_list.setMaximumWidth(240)
+        self.nav_list.setFrameShape(QFrame.NoFrame)
 
         calculators = [
             ('单位转换器', 0),
@@ -82,7 +87,7 @@ class CalcPanel(QWidget, ResponsiveSplitMixin):
         self.nav_list.setCurrentRow(0)
         self.nav_list.currentRowChanged.connect(self._switch_calc)
         nav_layout.addWidget(self.nav_list, 1)
-        splitter.addWidget(nav_widget)
+        splitter.addWidget(nav_card)
 
         # 右侧计算区
         self.stack = QStackedWidget()
@@ -100,7 +105,7 @@ class CalcPanel(QWidget, ResponsiveSplitMixin):
         layout.addWidget(splitter, 1)
 
     def _responsive_splits(self):
-        return [(self._splitter, dict(weights=[1, 3], mins=[160, 462]))]
+        return [(self._splitter, dict(weights=[1, 4], mins=[168, 620]))]
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -132,50 +137,69 @@ class _BaseCalc(QWidget):
 
     def _build(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(SPACING_PX['sp6'], SPACING_PX['sp6'],
-                                  SPACING_PX['sp6'], SPACING_PX['sp6'])
-        layout.setSpacing(SPACING_PX['sp4'])
+        layout.setContentsMargins(SPACING_PX['sp5'], SPACING_PX['sp3'],
+                                  SPACING_PX['sp5'], SPACING_PX['sp3'])
+        layout.setSpacing(SPACING_PX['sp5'])
 
-        # 标题（--fs-15 / --n-800）
+        # 顶部标题 + 公式条
+        top_box = QVBoxLayout()
+        top_box.setContentsMargins(0, 0, 0, 0)
+        top_box.setSpacing(SPACING_PX['sp3'])
         lbl = QLabel(self.title)
         lbl.setObjectName('sectionTitle')
-        layout.addWidget(lbl)
+        top_box.addWidget(lbl)
 
-        # 可滚动的中间区
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        container = QWidget()
-        self.main_layout = QVBoxLayout(container)
-        self.main_layout.setContentsMargins(0, 0, 0, 0)
-        self.main_layout.setSpacing(SPACING_PX['sp4'])
-        self._build_inputs()
-        scroll.setWidget(container)
-        # 滚动区按内容高度收缩，多余空白留到结果卡下方（避免结果被顶到面板底部）
-        scroll.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
-        layout.addWidget(scroll)
-
-        # 公式显示区（--fs-12 等宽 / --info-bg 底，不再抢 L1 焦点）
         self.formula_label = QLabel()
         self.formula_label.setObjectName('formulaLabel')
         self.formula_label.setWordWrap(True)
-        layout.addWidget(self.formula_label)
+        top_box.addWidget(self.formula_label)
+        layout.addLayout(top_box)
+
+        # 双栏主体：左参数卡片 + 右结果卡片（肩并肩平衡布局）
+        body_row = QHBoxLayout()
+        body_row.setContentsMargins(0, 0, 0, 0)
+        body_row.setSpacing(SPACING_PX['sp6'])
+
+        input_card = QFrame()
+        input_card.setObjectName('card')
+        input_card.setMinimumWidth(340)
+        input_card.setMaximumWidth(460)
+        card_layout = QVBoxLayout(input_card)
+        card_layout.setContentsMargins(SPACING_PX['sp5'], SPACING_PX['sp5'],
+                                       SPACING_PX['sp5'], SPACING_PX['sp5'])
+        card_layout.setSpacing(0)
+
+        container = QWidget()
+        self.main_layout = QVBoxLayout(container)
+        self.main_layout.setContentsMargins(0, 0, SPACING_PX['sp2'], 0)
+        self.main_layout.setSpacing(SPACING_PX['sp4'])
+        self._build_inputs()
+        scroll = bounded_scroll(container, horizontal_policy=Qt.ScrollBarAlwaysOff)
+        scroll.setMaximumHeight(container.sizeHint().height() + 8)
+        card_layout.addWidget(scroll, 1)
+
+        left_col = QVBoxLayout()
+        left_col.setContentsMargins(0, 0, 0, 0)
+        left_col.setSpacing(0)
+        left_col.addWidget(input_card, 0)
+        left_col.addStretch(1)
+        body_row.addLayout(left_col, 1)
 
         # 结果区：L1 主结果 / L2 徽章 / L3 参数 / L4 提示
         # 属性名保持 result_text（测试与其它模块按此名引用，含 toPlainText()）
+        right_col = QVBoxLayout()
+        right_col.setContentsMargins(0, 0, 0, 0)
+        right_col.setSpacing(0)
         self.result_text = ResultCard(title='计算结果')
         self.result_text.set_empty('录入参数后自动计算')
-        # 宽屏限宽居中（评审 P1-2）：此前内容全部挤在左侧、右侧整屏空白。
-        # 用一行 HBox 包住并两侧留白，最大宽度按 760px（约 60 字符行宽）。
-        _result_row = QHBoxLayout()
-        _result_row.setContentsMargins(0, 0, 0, 0)
-        _result_row.addStretch(1)
-        self.result_text.setMaximumWidth(760)
-        _result_row.addWidget(self.result_text, 0)
-        _result_row.addStretch(1)
-        layout.addLayout(_result_row)
-        layout.addStretch(1)
+        self.result_text.setMinimumWidth(320)
+        self.result_text.setMaximumWidth(640)
+        self.result_text.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Maximum)
+        right_col.addWidget(self.result_text)
+        right_col.addStretch(1)
+        body_row.addLayout(right_col, 1)
+
+        layout.addLayout(body_row, 1)
 
     def _build_inputs(self):
         """子类重写此方法构建输入控件，使用 self.main_layout 添加内容"""
@@ -281,29 +305,28 @@ class _UnitConverter(_BaseCalc):
         grid.setColumnStretch(1, 1)
         layout.addLayout(grid)
 
-        # 主转换按钮（每页唯一 primary 实心按钮）
+        # 主/辅按钮统一收入流式行，避免单行孤立大按钮
         self.btn_calc = QPushButton('执行转换')
         set_button_icon(self.btn_calc, 'calc')
         self.btn_calc.clicked.connect(self._on_calc)
         style_calc_button(self.btn_calc)
-        layout.addWidget(self.btn_calc)
 
-        # 辅助按钮行（secondary）
-        quick_btn_layout = QHBoxLayout()
-        quick_btn_layout.setSpacing(SPACING_PX['sp4'])
         self.btn_clear = QPushButton('清空')
         set_button_icon(self.btn_clear, 'clear')
         set_variant(self.btn_clear, 'secondary')
         self.btn_clear.clicked.connect(self._clear_input)
-        quick_btn_layout.addWidget(self.btn_clear)
 
         self.btn_swap = QPushButton('互换单位')
         set_button_icon(self.btn_swap, 'refresh')
         set_variant(self.btn_swap, 'secondary')
         self.btn_swap.clicked.connect(self._swap_units)
-        quick_btn_layout.addWidget(self.btn_swap)
-        quick_btn_layout.addStretch()
-        layout.addLayout(quick_btn_layout)
+
+        btn_flow = QWidget()
+        fl = FlowLayout(btn_flow, margin=0, h_spacing=SPACING_PX['sp4'], v_spacing=SPACING_PX['sp3'])
+        fl.addWidget(self.btn_calc)
+        fl.addWidget(self.btn_clear)
+        fl.addWidget(self.btn_swap)
+        layout.addWidget(btn_flow)
 
         layout.addStretch()
 

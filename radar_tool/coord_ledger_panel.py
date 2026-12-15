@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (
     QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -408,7 +409,13 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
             self.btn_add_frame, self.btn_add_transform,
             self.btn_import_csv, self.btn_delete,
         )
-        root.addWidget(flow_row(self._toolbar_buttons))
+        toolbar_card = QFrame()
+        toolbar_card.setObjectName('toolbarCard')
+        toolbar_card_lay = QVBoxLayout(toolbar_card)
+        toolbar_card_lay.setContentsMargins(12, 8, 12, 8)
+        toolbar_card_lay.setSpacing(0)
+        toolbar_card_lay.addWidget(flow_row(self._toolbar_buttons))
+        root.addWidget(toolbar_card)
 
         splitter = QSplitter(Qt.Horizontal)
         self.splitter = splitter
@@ -581,7 +588,8 @@ class CoordinateLedgerPanel(QWidget, ResponsiveSplitMixin):
         button_row.addStretch(1)
         layout.addLayout(button_row)
 
-        self.query_meta = QLabel("—")
+        self.query_meta = QLabel("选择源系与目标系后点击「查询变换」")
+        set_text_tone(self.query_meta, 'muted')
         self.query_meta.setWordWrap(True)
         layout.addWidget(self.query_meta)
 

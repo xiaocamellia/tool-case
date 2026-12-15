@@ -11,7 +11,7 @@ from .background_tasks import (
     ensure_task_can_start, register_background_task, task_result_is_current,
 )
 from .compare_core import (
-    TruthReviewWorker
+    TruthReviewWorker, find_metric_column
 )
 logger = get_logger("compare_analysis")
 
@@ -88,6 +88,30 @@ class CompareWorkerMixin:
                     'radar_source': radar_source,
                     'truth_source': truth_source,
                 }
+            atmosphere = self._compare_atmosphere_config()
+            if atmosphere['enabled']:
+                if not any(item['key'] == 'distance' for item in configs):
+                    raise ValueError(
+                        '大气修正针对雷达测距值，请先启用“距离”复核维度'
+                        '并选择雷达距离列'
+                    )
+                elevation_column = next(
+                    (
+                        item['radar_col'] for item in configs
+                        if item['key'] == 'elevation'
+                    ),
+                    None,
+                )
+                if elevation_column is None:
+                    elevation_column = find_metric_column(
+                        radar_df.columns, 'elevation'
+                    )
+                if elevation_column is not None:
+                    atmosphere['elevation_source'] = pd.to_numeric(
+                        radar_df[elevation_column], errors='coerce'
+                    ).to_numpy(dtype=float)
+                else:
+                    atmosphere['elevation_source'] = None
             payload = {
                 'stage': stage,
                 'radar_sample': radar_sample,
@@ -120,6 +144,7 @@ class CompareWorkerMixin:
                 'additional_outlier_dimensions': (
                     self._selected_compare_additional_outlier_dimensions()
                 ),
+                'atmosphere': atmosphere,
                 'coarse_mapping': getattr(self, 'compare_coarse_mapping', None),
                 'preprocess_revision': getattr(
                     self, 'compare_preprocess_revision', 0
@@ -181,10 +206,12 @@ class CompareWorkerMixin:
             self.spin_cmp_radar_target, self.spin_cmp_gps_target,
             self.spin_cmp_outlier_threshold,
             self.btn_cmp_outlier_dimensions,
+            getattr(self, 'btn_cmp_atmosphere', None),
             self.spin_cmp_manual_offset, self.spin_cmp_max_shift_ratio,
-            self.group_cmp_mapping,
+            self.group_cmp_mapping, getattr(self, 'group_cmp_atmosphere', None),
         ):
-            widget.setEnabled(not busy)
+            if widget is not None:
+                widget.setEnabled(not busy)
         if not busy:
             # Restore GPS-source-dependent enablement without invalidating
             # any result that just completed.
@@ -193,10 +220,16 @@ class CompareWorkerMixin:
             ) == 'column'
             self.combo_cmp_truth_time.setEnabled(column_mode)
             self.combo_cmp_truth_time_unit.setEnabled(column_mode)
-            self.spin_cmp_gps_existing.setEnabled(not column_mode)
+            # 现有帧率始终可编辑（时间列模式由时间列自动推导，也可手动改）
+            self.spin_cmp_gps_existing.setEnabled(True)
             self.btn_cmp_outlier_dimensions.setEnabled(
                 bool(self._available_compare_additional_outlier_metrics())
             )
+            refresh_atmosphere = getattr(
+                self, '_refresh_atmosphere_widget_states', None
+            )
+            if refresh_atmosphere is not None:
+                refresh_atmosphere()
         if busy:
             self.btn_cmp_export.setEnabled(False)
     def _on_compare_analysis_succeeded(self, output):

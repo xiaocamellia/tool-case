@@ -4,6 +4,190 @@
 
 ## [未发布]
 
+### 数据复核 · 大气折射测距修正（2026-12-15）
+
+- **新增可选的大气折射测距修正**：数据复核操作条增加「大气修正…」弹窗，
+  仅修正雷达距离（`R_修正 = R_测距 − 1e-6·∫N ds`）。可选择所在地（60 个城市/站点
+  预设，自动带典型海拔）、雷达站海拔、目标海拔（默认由雷达俯仰角列自动推算）、
+  地面温度/气压/相对湿度（或按 ICAO 标准大气），以及「路径积分（含等效地球
+  曲率，推荐）」/「折射率×距离（附录 B 简化法）」两种模型。
+- **计算内核** `radar_tool/atmosphere.py`：ITU-R P.453 折射率、ICAO 附录 B
+  典型条件折射率表（按海拔 log 插值）、站点气象指数剖面（默认标高 8 km）、
+  k 因子与 32 点 Gauss–Legendre 路径积分；不修正大气衰减（只影响 SNR）。
+- **复核链路**：修正在双侧重采样前作用于雷达距离，粗对齐与精对齐均使用修正后
+  距离；原始值仍保留在 `raw_radar`，导出新增 `大气时延修正量` 与
+  `雷达距离大气修正后` 列，`00/09` JSON 记录 `atmosphere_correction` 配置与
+  统计。取消弹窗会恢复原配置；确定且参数变化才作废粗/精结果。
+- **修正量图**：结果图新增第 10 张「大气修正量」（横轴雷达斜距，纵轴逐样点
+  传播时延 ΔR，含平均线与 N_site/站海拔/最大时延标注），随批次导出为
+  `图件_10_大气修正量.png`；未启用大气修正时显示占位说明。
+- **现场适配**：雷达距离列自动识别新增「本地测距」「本地距离」；所在地预设
+  扩充到 60 个站点，新增敦煌（市区 1139 m）与敦煌（试验场，4500 m，可改）；
+  弹窗信息行同时显示 n/N、当前设定 100 km 修正量（m 与 m/km）和 k 因子。
+- **文档与测试**：新增《雷达大气折射修正设计文档》并更新真值复核设计文档、
+  README；新增 `tests/test_atmosphere.py`（19 项）与面板/核心集成用例。
+  全量测试 480 passed / 1 failed（既有 CJK 字体缺失下的左侧布局用例，
+  与本次改动无关）。
+
+### 打包版图窗导出与日志修复（2026-12-15）
+
+- **打包版保存 PDF/SVG 报 `ModuleNotFoundError`**：Matplotlib 的
+  `backend_pdf`/`backend_svg`/`backend_ps` 是 `savefig` 时按格式动态 import
+  的，Nuitka 仅带 `qtagg` 时不会自动收录，导致图窗“保存 PNG+PDF”在 PDF 步骤
+  失败（日志错误编号 6bf42a283e1e 等）。`packaging/nuitka/build.ps1` 增加
+  `--include-module=matplotlib.backends.backend_agg/backend_pdf/backend_svg/backend_ps`；
+  冻结程序 `smoke_test.py` 增加 PNG/PDF/SVG/TIFF 实际导出检查，发布校验会一并拦截。
+- **导出前样式刷新一直静默失败**：`plotting.restyle_axes_from_rc` 调用
+  `set_tick_params(major_size=...)`，当前 Matplotlib 不识别该关键字，每个轴都抛
+  `ValueError` 并被 `restyle_figure_from_rc` 的容错分支跳过（日志中
+  “刷新 axes 样式失败，已跳过该轴：ValueError”）。改为 `size=...`，样式刷新
+  真正生效；新增回归测试 `test_restyle_axes_accepts_tick_size_keyword`。
+- **日志堆栈不再被 800 字截断**：`SafeFormatter` 对异常消息调用
+  `sanitize_sensitive_text` 时使用默认 800 字符上限，堆栈很长时真正的异常行
+  （如 `ModuleNotFoundError: No module named ...`）会被切掉。日志格式化改为
+  允许 1,000,000 字符（仍保留路径/凭据脱敏），并加回归测试。
+- **打包校验脚本环境兼容**：`verify_release.ps1` 的 smoke test 改用 Python
+  `subprocess` 启动（避免 PowerShell 5.1 `Start-Process` 在本机同时存在
+  `NO_PROXY`/`no_proxy` 时字典重复键报错）；发布校验与 ZIP/SHA256 已重新生成。
+- **测试**：全量 459 passed / 1 failed（既有无 CJK 字体布局用例）；打包版
+  smoke test 覆盖四种图像导出格式。
+
+### 数据复核 · 过滤野值后的时间缺口保留（2026-12-15）
+
+- **版本保留原始样点索引**：`VersionStore` 为每个版本生成
+  `image/<主名>_vNNN.indices.npy` 并写入清单的可选字段 `indices_file`；截取、
+  数值过滤、移除无效行、保留变量都会把父版本的原始行号映射到子版本。
+  版本 CSV 格式不变（不新增列），旧项目仍可读写；旧清单没有索引文件时退回
+  连续行号并告警。过滤掉中间野值后，剩余样点在原始数据中的位置/时间轴不再
+  被压缩，重新打开版本库后也能恢复该映射。
+- **真值复核按原始样点轴对齐**：数据绘图的共享快照 `shared_radar_snapshot`
+  携带当前版本的 `source_indices`，真值复核改用原始样点索引构造
+  `radar_sample`；雷达范围默认“末尾”按最大原始索引计算，不会因中间有缺口
+  把尾部样点截掉；复核内过滤/恢复过滤也基于原始索引。
+- **缺口内不补假样点**：雷达重采样到目标帧率时启用 `preserve_gaps=True`，
+  按雷达现有帧率识别相邻保留样点间超过正常间隔 1.5 倍的缺口（即使大量隔点
+  过滤也能识别），缺口内部保持 NaN，不再线性跨越缺口插值；对齐搜索、配对、
+  剔野、误差统计只使用缺口外的有效样点，结果图表在缺口处断开。
+- **测试**：新增版本源索引持久化/删除清理、真值复核过滤缺口不插值且误差只按
+  保留样点统计、共享过滤版本缺口语义等回归用例；全量 457 passed / 1 failed
+  （既有 CJK 字体布局用例）。
+
+### 数据真值复核 · 重叠区间对齐与 GPS 帧率自动推导（2026-12-15）
+
+- **GPS 现有帧率可输入/自动推导**：`spin_cmp_gps_existing` 在“时间列”和
+  “帧率”两种时间来源下都可编辑；时间列模式加载/切换时间列、时间单位或时间来源
+  时，按相邻时间差的中位数自动填入采样间隔（自动换算 ms/Hz），用户仍可手动
+  修改；帧率模式继续直接使用输入值构造 GPS 时间轴。
+- **不同时间窗/长度对齐**：修正长雷达段与短 GPS 段的粗对齐。`alignment.py`
+  新增固定比例下的**重叠区间搜索**：在可行重叠范围内搜索平移（不再只搜
+  雷达长度的 ±max_shift_ratio），每个候选只用实际重叠样点评分，最低有效样点
+  按较短序列的最大可重叠长度计算（不再要求 45% 雷达全长）；粗对齐“最大平移
+  比例”默认改为 1.0 以覆盖全部可行重叠区间，精对齐内部自动收紧到 0.25 避免
+  周期性误对齐。
+- **误差只按对齐重叠部分计算**：`_compute_truth_review` 在映射后显式计算
+  `overlap_mask`，`pair_mask`、粗/精误差、剔野、指标和结果表都只使用重叠
+  区间；重叠不足 2 点时给出明确提示。`metrics_summary` 新增
+  `alignment_overlap_samples/start_s/end_s` 与 `radar_target_samples_total`，
+  粗/精对齐统计文本显示“对齐重叠: N 样点 / 雷达目标 M 点”。
+- **测试**：新增“雷达 100 s、GPS 仅覆盖 60–80 s 窗口”的重叠对齐与误差用例，
+  以及 GPS 现有帧率自动推导/可编辑面板用例；全量 453 passed / 1 failed
+  （布局用例仍为既有无字体环境失败）。
+- **修复**：关闭全部结果图窗后再次重绘/打开图窗崩溃（`QAction has been
+  deleted` / `FigureCanvasQTAgg has been deleted`）。`FigureWindowManager.close_all`
+  改为只隐藏并保留图窗/画布（与“关闭窗口只隐藏”的复用设计一致），`close_for`
+  先把画布从图窗摘出并断开 `canvas.toolbar` 再销毁窗口；新增
+  `test_figure_window_close_all_keeps_canvas_reusable` 回归用例。另对比较结果图
+  增加 `clear_figure_safely` / `_prepare_compare_figure` 防护：重绘前自动断开失效
+  工具栏引用，画布若已被 Qt 销毁则重建，不再访问已删除 C++ 对象。
+
+### 数据复核 · 大文件性能优化（2026-12-15）
+
+- **版本库懒加载**：`VersionStore.open` 恢复清单后只预读**当前版本**，其余版本的
+  CSV 在真正切换到该版本或创建子版本时才解析；版本树的行数/列数/列名直接取自
+  清单。几十个版本的源文件导入不再随版本数量成倍变慢，也不再一次性占满内存。
+  当前版本为唯一根版本且源文件未变更时，直接复用刚加载的源数据，连当前版本
+  CSV 也不必重读。`_normalize_frame` 对已是 `float64 + RangeIndex` 的数据只做
+  浅拷贝改列名，省掉整表复制。
+- **截取/筛选/清理/保留变量不再卡界面**：版本写 CSV 是主要耗时点（实测 100 MB、
+  8 列约 3~6 秒/次）。新增 `viz_version_tasks`：超过 40 万单元格的版本操作放到
+  `QThread`，通过统一任务中心显示进度，完成后回到 UI 线程切换新版本；小数据保持
+  同步路径。数据绘图与真值复核的截取/筛选/清理/保留变量/版本切换全部接入。
+- **导入与重载去 UI 线程**：真值加载在后台线程内完成 `VersionStore.open` 建库，
+  不再在 UI 线程写整份根版本 CSV；数据绘图的「重载」「加载列名文件」对大数据
+  同样走后台。懒加载版本切换时若需要读大 CSV，也在后台读取后再切换。
+- **频谱分析大文件导入**：≥ 2 MB 的数据文件改由 `SpectrumLoadWorker` 在后台线程
+  解析，加载期间禁用加载按钮并显示任务进度，几百 MB 的 TXT 不再冻结界面。
+- **复核统计不再复制整表**：`_update_compare_statistics` /
+  `_update_compare_range_label` 改为只计数；`_current_compare_radar_df` 全范围
+  直接返回原表、部分范围用切片视图，参数变化时不再复制几百 MB 数据；真值时间
+  单位推断改为最多 20 万点抽样。
+- **测试**：新增懒加载、根版本复用、归一化零拷贝、数据绘图/真值复核后台截取、
+  真值加载负载建库、频谱后台加载等回归用例；全量 450 passed / 1 failed（
+  `test_truth_review_panel` 的布局用例仍为既有「无 CJK 字体」环境失败）。
+
+### 数据复核 · 单界面收拢与真值数据预处理（2026-12-15）
+
+- **单界面**：移除页内「数据绘图 / 真值复核」子页签（workspace_tabs）。左栏收为
+  四页「数据 / 预处理 / 绘图 / 真值」——原「变量」页与「视图设置」合并为「绘图」页
+  （列表在上、设置组在下）；真值复核成为左栏附加功能区页，右栏在进入时自动切到
+  「真值结果」视图（对齐操作条 + 结果图列表 + 指标统计），并隐藏图组操作条与
+  绘图统计区，退出时恢复。
+- **真值数据版本化预处理**（用户需求：真值长度不合理时可截取/过滤）：
+  `_apply_compare_truth_payload` 统一经 `VersionStore.open` 建库（写入真值文件自己的
+  `image/`）；新增「真值数据与预处理」组：① 曲线列 + 图上拖选（`btn_truth_pick_range`
+  → `RangeSelectDialog` 回填起止行）② 截取行（1 起始含首尾）③ 按数值过滤，
+  每次生成真值子版本，「上一版本 / 原始版本」回退；处理后同步 `compare_truth_df`
+  并使复核结果失效（提示重新对齐）。
+- **修复**：真值区隐藏的雷达预处理兼容控件此前被 GC 连带删除（`RuntimeError:
+  wrapped C/C++ object deleted`），改为持有引用并 hide。
+- **测试**：`test_truth_preprocessing_creates_versions_and_updates_input`
+  （截取→过滤→回退、image/ 落盘、复核输入随版本更新）；
+  全量 442 passed / 1 pre-existing env fail；`ui_audit --pages 数据复核` 0 error。
+
+### 数据复核 · 页签合并与绘图外置（真值复核并入数据绘图）
+
+- **合并页签**：「数据可视化处理」与「数据真值复核」合并为「数据复核」单页，
+  页内「数据绘图 / 真值复核」工作区切换；真值复核默认接入数据绘图当前数据集与
+  版本（`TruthReviewPanel.shared_radar_provider`），手动「另选雷达文件」后进入
+  手动模式不再跟随；主窗口去掉 CompareAnalysisMixin 基类与真值复核页签工厂，
+  首页 12 工具收敛为 11 工具（新「数据复核」卡 = 折线+真值虚线 glyph）。
+- **绘图外置**：新增 `radar_tool/figure_window.py`（`FigureWindow` 无模态独立图窗
+  + `FigureWindowManager` 按 key 复用 + `save_figure_png_pdf` 600 dpi PNG+PDF）。
+  数据绘图：右侧改为「图组列表 / 数据表」双视图，画布不再嵌入；「绘制/叠加绘制」
+  打开独立图窗，「保存 PNG+PDF」直接写源目录 `image/`。
+  真值复核：9 类结果图改为「结果图列表 + 单开/批量打开」，粗对齐后自动打开差值图、
+  精对齐后自动打开对比图。
+- **论文·紧凑样式档**：`PAPER_COMPACT_RC_PARAMS`（紧凑版式 + Times/宋体/STIX），
+  成为图窗与导出的默认档；`DEFAULT_STYLE_LABEL='论文·紧凑'`。
+- **兼容**：`plot_data`、`plot_items`、`add_selected_to_plot`、`export_current_plot`
+  等既有接口不变；`compare_figures`/`compare_canvases` 字典保留（导出批次仍写 9 图）。
+- **测试**：`test_truth_review_panel` 断言迁移（9 结果图 + 列表契约、共享数据契约），
+  新增 `test_paper_compact_profile_blends_matlab_layout_with_paper_fonts`；
+  全量 441 passed / 1 pre-existing env fail；`ui_audit` 全 22 页 0 error / 0 warn。
+
+### 数据可视化 · 版本化重构（并入挂飞试验数据处理工作流）
+
+- 新增 `radar_tool/viz_versions.py`：不可变版本树 + `image/<主名>_versions.json` /
+  `<主名>_vNNN.csv` 持久化；截取行、数值筛选、移除 NaN/∞、保留变量均生成子版本，
+  支持父/子关系、删除叶子版本、源数据变更自动追加根版本；磁盘不可写时降级为内存
+  版本并告警。清单校验覆盖路径穿越、重复版本号、父子成环与损坏清单隔离。
+- 新增 `radar_tool/viz_range_dialog.py`：在对话框曲线中拖动选择起止采样行（1 起始、
+  含首尾），回填主面板后截取成新版本。
+- 预处理页分区：「① 按行截取」（曲线列/起止行/图上拖选）与「② 按数值过滤」
+  （过滤列/最小最大值）各自成组，可单独执行或先后执行；底部新增「先截取再筛选」
+  组合按钮，先试算过滤再依次生成两个子版本，任一步无效则不落任何版本。
+- 重构 `visualization_panel.py`：左栏拆为「数据 / 预处理 / 变量 / 视图」四页，右栏
+  聚焦「图组操作 + 图组页签 + 画布」；绘图设置从侧栏底部移到「视图」页，避免
+  1024×640 下挤占画布；数据集/版本/曲线列表高度收敛。
+- 新增紧凑出图档 `app_config.COMPACT_RC_PARAMS` 与 `plotting.plot_values` /
+  `finish_axis_style`；默认紧凑档，同一数据源只显示变量名，跨源/跨版本带 `[vNNN]`。
+- 导出默认落到源目录 `image/`，命名 `<数据名>_<版本>_figure_NN`，PNG 可同时生成
+  同名 PDF；`FigureExportWorker` 支持多文件与样式档。
+- 兼容旧接口：`plot_items` / `add_selected_to_plot` / `plot_data` / 子图共享轴 /
+  跨图联动 / 表格视图 / 统计量 / 多数据集管理保持可用。
+- 测试：新增 `tests/test_viz_versions.py`（14 项）与 `tests/test_viz_panel.py`（6 项）；
+  相关模块回归 65 项通过，`ui_audit --pages 数据可视化处理` 0 error / 0 warn。
+
 ### 审核整改（UI 三方审核报告 ①-⑤ 全清）
 
 - 修复 `coord_ledger_panel` showEvent 被静默重定义（major，删除被响应式体系取代的旧实现）；

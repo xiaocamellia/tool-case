@@ -30,7 +30,11 @@ FIG_SIZE_PRESETS = {
     '窄幅': (8.0, 5.0),
     '宽幅': (14.0, 8.5),
     '方形': (9.0, 9.0),
+    '紧凑': (7.2, 4.2),
 }
+
+#: 新建绘图页的默认尺寸档：紧凑档与旧项目出图观感一致。
+DEFAULT_FIG_PRESET = '紧凑'
 
 # 纵横比预设：None 表示沿用预设尺寸自带比例
 ASPECT_PRESETS = {
@@ -89,7 +93,9 @@ def savefig_paper(figure, filepath, dpi=None, **kwargs):
     kwargs.setdefault('facecolor', 'white')
     kwargs.setdefault('edgecolor', 'none')
     with rc_context(rc=rc):
-        figure.savefig(filepath, **kwargs)
+        from .chart_interaction import hover_artifacts_hidden
+        with hover_artifacts_hidden(figure):
+            figure.savefig(filepath, **kwargs)
 
 
 # 兜底色（仅在 rc 为 'auto'/None 时生效）：墨色打印兜底，不进 UI 令牌体系
@@ -132,7 +138,7 @@ def restyle_axes_from_rc(ax):
         for label in axis.get_ticklabels():
             label.set_fontsize(tick_size)
             label.set_color(tick_color)
-        axis.set_tick_params(direction=tick_dir, major_size=tick_major,
+        axis.set_tick_params(direction=tick_dir, size=tick_major,
                              color=tick_color)
     for side in ('top', 'right', 'bottom', 'left'):
         spine = ax.spines.get(side)
@@ -190,13 +196,15 @@ def export_figure(figure, filepath, dpi=600, profile='paper'):
         rc = get_style_params(profile)
         if dpi is not None:
             pass  # dpi 走参数
-        figure.savefig(
-            filepath,
-            dpi=dpi if dpi is not None else rc.get('savefig.dpi', 600),
-            bbox_inches='tight',
-            facecolor='white',
-            edgecolor='none',
-        )
+        from .chart_interaction import hover_artifacts_hidden
+        with hover_artifacts_hidden(figure):
+            figure.savefig(
+                filepath,
+                dpi=dpi if dpi is not None else rc.get('savefig.dpi', 600),
+                bbox_inches='tight',
+                facecolor='white',
+                edgecolor='none',
+            )
 
 
 def compact_series_label(file_label, col_name):
@@ -240,10 +248,9 @@ def style_axis_ticks(ax):
     ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _p: f'{v:g}'))
 
 
-def style_axes_legend(ax, fontsize=None, loc='center left'):
-    """统一图例样式。默认置于**图区右侧外**竖排：图内右上会压标题、图下方
-    会压 X 轴刻度（均实测复现），右侧外与任何轴/标题都不冲突；
-    显式传 ``loc`` 仍可回图内（如 ``'upper right'``）。
+def style_axes_legend(ax, fontsize=None, loc='upper right'):
+    """统一图例样式。默认置于**图区右上角内侧**：不占用绘图区外的横向空间，
+    避免多子图时图例挤占相邻子图的内容展示区；显式传 ``loc`` 可改到其他位置。
 
     ``fontsize=None`` 时跟随当前 rcParams（预览 UI / 导出 paper 各自的
     legend.fontsize），面板不再传字面字号。颜色来自 rc，不写字面色值。
@@ -255,13 +262,49 @@ def style_axes_legend(ax, fontsize=None, loc='center left'):
     if legend is not None:
         legend.remove()
     kwargs = {'loc': loc, 'frameon': False}
-    if loc == 'center left':
-        kwargs['bbox_to_anchor'] = (1.02, 0.5)
-        kwargs['ncol'] = 1
     if fontsize is not None:
         kwargs['fontsize'] = fontsize
     legend = ax.legend(handles, labels, **kwargs)
     return legend
+
+
+def plot_values(ax, values, label, color, linestyle='-', start=1):
+    """把一条数值序列画到指定轴（采样点从 1 起，与旧项目一致）。
+
+    只负责“把数据画上去”；字号/线宽/网格全部交给当前样式档
+    （``style_profile``）与 :func:`finish_axis_style`，面板不写字面量。
+    """
+    values = np.asarray(values, dtype=float)
+    x = np.arange(int(start), int(start) + len(values))
+    line = ax.plot(
+        x,
+        values,
+        color=color,
+        linestyle=linestyle,
+        label=label,
+        antialiased=True,
+    )
+    return line
+
+
+def finish_axis_style(ax, *, grid=True, xlabel='采样点', ylabel='数值',
+                      legend=True, legend_loc='upper right'):
+    """统一坐标轴收尾：网格、边距、刻度、图例、轴标签。
+
+    图例默认置于图区右上角内侧，避免挤占内容展示区；
+    无边框样式由当前 rc（紧凑档 ``legend.frameon=False``）决定。
+    """
+    ax.grid(bool(grid))
+    ax.margins(x=0.01)
+    style_axis_ticks(ax)
+    if xlabel:
+        ax.set_xlabel(xlabel)
+    if ylabel:
+        ax.set_ylabel(ylabel)
+    if legend:
+        handles, _labels = ax.get_legend_handles_labels()
+        if handles:
+            style_axes_legend(ax, loc=legend_loc)
 
 
 def resolve_figure_size(preset_name='默认', aspect_name='自动'):
@@ -308,6 +351,9 @@ class MatplotlibCanvas(FigureCanvas):
         self._build_axes_grid()
         super().__init__(self.figure)
         self.setParent(parent)
+        # 所有数据绘图页共用悬停读数（与图表工具栏的安装幂等）。
+        from .chart_interaction import install_hover_inspector
+        install_hover_inspector(self)
         self.figure.tight_layout(pad=1.2)
         # 初始态即空态：否则 matplotlib 会画出 0.0~1.0 占位刻度，
         # 被误读成"已有数据"（评审 P0#1）。

@@ -17,7 +17,7 @@ import numpy as np
 from PyQt5.QtCore import QObject, Qt, QThread, pyqtSignal
 from PyQt5.QtWidgets import (
     QAbstractItemView, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
-    QGroupBox, QHBoxLayout, QHeaderView, QLabel, QListWidget,
+    QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QListWidget,
     QMessageBox, QPushButton, QScrollArea, QSpinBox, QSplitter, QTabWidget,
     QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
 )
@@ -47,6 +47,7 @@ logger = get_logger('spectrum_panel')
 
 _TASK_NAME = '频谱分析'
 _SETTINGS_PREFIX = 'spectrum/param/'
+_ASYNC_LOAD_BYTES = 2 * 1024 * 1024
 
 #: 分析方法下拉：key -> 标签（顺序即展示顺序）
 _METHOD_CHOICES: List[Tuple[str, str]] = [
@@ -71,6 +72,44 @@ def _load_dataset_payload(filepath: str) -> dict:
         'label': os.path.basename(filepath),
         'columns': columns,
     }
+
+
+class SpectrumLoadWorker(QObject):
+    """在后台线程解析大数据文件，避免加载几百 MB TXT 时冻结界面。"""
+
+    progress = pyqtSignal(int, str)
+    succeeded = pyqtSignal(object)
+    failed = pyqtSignal(object)
+    cancelled = pyqtSignal(str)
+    finished = pyqtSignal()
+
+    def __init__(self, filepath: str):
+        super().__init__()
+        self.filepath = filepath
+        self._cancel = False
+
+    def cancel(self):
+        self._cancel = True
+
+    def run(self):
+        try:
+            self.progress.emit(5, f'正在加载 {os.path.basename(self.filepath)}')
+            if self._cancel:
+                self.cancelled.emit('数据加载已取消')
+                return
+            payload = _load_dataset_payload(self.filepath)
+            if self._cancel:
+                self.cancelled.emit('数据加载已取消')
+                return
+            self.progress.emit(100, '数据加载完成')
+            self.succeeded.emit(payload)
+        except Exception as exc:
+            if self._cancel:
+                self.cancelled.emit('数据加载已取消')
+            else:
+                self.failed.emit(exc)
+        finally:
+            self.finished.emit()
 
 
 # ==========================================================================
@@ -219,6 +258,10 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
         self._compute_thread = None
         self._compute_worker = None
         self._compute_task_version = 0
+        self._load_thread = None
+        self._load_worker = None
+        self._load_task_name = ''
+        self._load_task_version = 0
         self._params_widgets: Dict[str, QWidget] = {}
         self._init_ui()
         self._load_persisted_params()
@@ -290,6 +333,7 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
 
     def _group_dataset(self) -> QGroupBox:
         box = QGroupBox('数据源')
+        box.setProperty('dense', 'true')
         lay = QVBoxLayout(box)
         row = QHBoxLayout()
         self.btn_load = QPushButton('加载数据文件')
@@ -310,6 +354,7 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
 
     def _group_column_and_fs(self) -> QGroupBox:
         box = QGroupBox('分析列与采样')
+        box.setProperty('dense', 'true')
         lay = QVBoxLayout(box)
 
         self.list_columns = QListWidget()
@@ -318,7 +363,7 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
         self.lbl_columns_hint = QLabel('尚未加载数据 · 加载后在此选择分析列')
         self.lbl_columns_hint.setObjectName('textHint')
         lay.addWidget(self.lbl_columns_hint)
-        hug_list_height(self.list_columns, empty_h=88, min_h=88)
+        hug_list_height(self.list_columns, empty_h=64, min_h=64)
         self.list_columns.itemSelectionChanged.connect(self._on_column_changed)
         lay.addWidget(self.list_columns)
 
@@ -348,6 +393,7 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
 
     def _group_method_params(self) -> QGroupBox:
         box = QGroupBox('分析方法与参数')
+        box.setProperty('dense', 'true')
         lay = QVBoxLayout(box)
 
         self.combo_method = QComboBox()
@@ -449,12 +495,13 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
 
     def _group_advice(self) -> QGroupBox:
         box = QGroupBox('分析建议（按当前列体检）')
+        box.setProperty('dense', 'true')
         lay = QVBoxLayout(box)
         self.txt_advice = QTextEdit()
         self.txt_advice.setReadOnly(True)
         self.txt_advice.setFont(make_font('fs12', mono=True))
         self.txt_advice.setPlaceholderText('加载数据并选择列后，点击「重新体检」获取分析工具建议')
-        self.txt_advice.setMinimumHeight(132)
+        self.txt_advice.setMinimumHeight(96)
         lay.addWidget(self.txt_advice)
         row = QHBoxLayout()
         self.btn_advice = QPushButton('重新体检')
@@ -490,7 +537,12 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
         self.btn_export_csv.clicked.connect(self.export_spectrum_csv)
         set_button_icon(self.btn_export_csv, 'save')
         buttons.append(self.btn_export_csv)
-        return flow_row(buttons)
+        bar = QFrame()
+        bar.setObjectName('toolbarCard')
+        bar_lay = QVBoxLayout(bar)
+        bar_lay.setContentsMargins(12, 8, 12, 8)
+        bar_lay.addWidget(flow_row(buttons))
+        return bar
 
     def _create_result_area(self) -> QWidget:
         container = QWidget()
@@ -564,16 +616,85 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
             return
         logger.info(f'用户操作: 加载数据文件 {filepath}')
         try:
+            heavy = os.path.getsize(filepath) >= _ASYNC_LOAD_BYTES
+        except OSError:
+            heavy = False
+        if heavy:
+            self._start_spectrum_load(filepath)
+            return
+        try:
             payload = _load_dataset_payload(filepath)
         except Exception as exc:  # noqa: BLE001
-            handle = getattr(self, '_show_error', None)
-            msg = safe_exception_message(exc, '加载数据文件失败')
-            if handle:
-                handle('加载数据文件', msg)
-            else:
-                QMessageBox.warning(self, '加载数据文件失败', msg)
-            logger.error(f'加载数据文件失败: {msg}')
+            self._report_load_failure(exc)
             return
+        self._apply_dataset_payload(payload)
+
+    def _report_load_failure(self, exc):
+        handle = getattr(self, '_show_error', None)
+        msg = safe_exception_message(exc, '加载数据文件失败')
+        if handle:
+            handle('加载数据文件', msg)
+        else:
+            QMessageBox.warning(self, '加载数据文件失败', msg)
+        logger.error(f'加载数据文件失败: {msg}')
+
+    def _start_spectrum_load(self, filepath: str):
+        if self._load_thread is not None:
+            self._set_status('已有数据加载任务正在后台运行')
+            return
+        task_name = '频谱分析：加载数据'
+        ensure_task_can_start(self, task_name)
+        thread = QThread(self)
+        worker = SpectrumLoadWorker(filepath)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.succeeded.connect(self._on_spectrum_load_succeeded)
+        worker.failed.connect(self._on_spectrum_load_failed)
+        worker.cancelled.connect(self._on_spectrum_load_cancelled)
+        worker.succeeded.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        worker.cancelled.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(self._on_spectrum_load_thread_finished)
+        self._load_thread = thread
+        self._load_worker = worker
+        self._load_task_name = task_name
+        self._load_task_version = register_background_task(
+            self, task_name, thread, worker, worker.cancel
+        )
+        self.btn_load.setEnabled(False)
+        self._set_status(f'正在后台加载 {os.path.basename(filepath)}…')
+        thread.start()
+
+    def _on_spectrum_load_succeeded(self, payload):
+        if not task_result_is_current(
+            self, self._load_task_name, self._load_task_version
+        ):
+            return
+        self._apply_dataset_payload(payload)
+
+    def _on_spectrum_load_failed(self, exc):
+        if not task_result_is_current(
+            self, self._load_task_name, self._load_task_version
+        ):
+            return
+        self._report_load_failure(exc)
+
+    def _on_spectrum_load_cancelled(self, message):
+        if not task_result_is_current(
+            self, self._load_task_name, self._load_task_version
+        ):
+            return
+        self._set_status(str(message) or '数据加载已取消')
+
+    def _on_spectrum_load_thread_finished(self):
+        self._load_worker = None
+        self._load_thread = None
+        if hasattr(self, 'btn_load'):
+            self.btn_load.setEnabled(True)
+
+    def _apply_dataset_payload(self, payload):
         self._columns = payload['columns']
         self._dataset_label = payload['label']
         self._results = {}
@@ -902,7 +1023,7 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
             idx = idx[idx < values.size]
             ax.plot(x_axis[idx], values[idx], 'v', color=CHART_COLORS[3], ms=7,
                     label=f'跳点 ×{idx.size}')
-            ax.legend(loc='best')
+            ax.legend(loc='upper right')
         self._finish_axes('time', ax, f'时域波形 — {name}', xlabel, '幅值')
 
     def _draw_spectrum(self):
@@ -1017,7 +1138,7 @@ class SpectrumPanel(QWidget, ResponsiveSplitMixin):
         if dom:
             ax.axvline(dom, color=CHART_COLORS[3], lw=1.0, ls='--',
                        label=f'主周期 {dom:.4g} s')
-            ax.legend(loc='best')
+            ax.legend(loc='upper right')
         self._finish_axes('acf', ax, '自相关（ACF）', '滞后 (s)', '归一化 ACF')
 
     def _fill_peaks_table(self):

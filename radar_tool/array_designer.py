@@ -92,15 +92,17 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
         # 页头（V2 §4.2）
         header = PageHeader(
             '阵列设计助手',
-            '方向图 + 阵元表 + 指标表；左侧栏固定最小宽度以保证坐标列不截断',
+            '阵列构型搭建 · 方向图仿真与主瓣 / 副瓣指标实时评估',
         )
         layout.addWidget(header)
 
-        # 控制栏：13 个控件原先挤在一条 QHBoxLayout 里，页面最小宽被撑到
-        # 1010px（1024 窗口都放不下，控件互相挤压）。改为流式布局——
-        # 每个控件保持自身宽度，放不下自动换行。
-        ctrl_layout = FlowLayout()
-        ctrl_layout.setSpacing(8)
+        # 控制栏：收入 toolbarCard，加宽控件间距，避免标签贴边
+        ctrl_card = QFrame()
+        ctrl_card.setObjectName('toolbarCard')
+        ctrl_card_lay = QVBoxLayout(ctrl_card)
+        ctrl_card_lay.setContentsMargins(14, 10, 14, 10)
+        ctrl_card_lay.setSpacing(0)
+        ctrl_layout = FlowLayout(margin=0, h_spacing=12, v_spacing=8)
         self.combo_template = QComboBox()
         self.combo_template.addItems(['均匀线阵 (ULA)', '均匀圆阵 (UCA)', '矩形面阵', 'L型阵列', '十字阵', '自定义'])
         self.combo_template.setMaximumWidth(200)
@@ -225,17 +227,19 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
         self.btn_edit_custom.hide()
         ctrl_layout.addWidget(self.btn_edit_custom)
 
-        layout.addLayout(ctrl_layout)
+        ctrl_card_lay.addLayout(ctrl_layout)
+        layout.addWidget(ctrl_card)
 
         # 主区域
         splitter = QSplitter(Qt.Horizontal)
 
         # 左侧：阵列布局 + 坐标表格
-        left_widget = QWidget()
+        left_widget = QFrame()
+        left_widget.setObjectName('card')
         left_widget.setMinimumWidth(340)   # W1：4 列坐标表 + 图，1024 下不横向滚动
         left_layout = QVBoxLayout(left_widget)
-        left_layout.setContentsMargins(8, 8, 8, 8)
-        left_layout.setSpacing(6)
+        left_layout.setContentsMargins(12, 12, 12, 12)
+        left_layout.setSpacing(8)
 
         # 阵列俯视图
         self.array_figure = Figure(figsize=(3, 3), dpi=100, facecolor='white')
@@ -281,9 +285,11 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
         splitter.addWidget(left_widget)
 
         # 右侧：方向图 + 指标
-        right_widget = QWidget()
+        right_widget = QFrame()
+        right_widget.setObjectName('card')
         right_layout = QVBoxLayout(right_widget)
-        right_layout.setContentsMargins(8, 8, 8, 8)
+        right_layout.setContentsMargins(12, 12, 12, 12)
+        right_layout.setSpacing(8)
 
         # 方向图
         self.pattern_figure = Figure(figsize=(5, 3.5), dpi=120, facecolor='white')
@@ -294,6 +300,8 @@ class ArrayDesignerPanel(QWidget, ResponsiveSplitMixin):
 
         # 显示控制
         view_layout = QHBoxLayout()
+        view_layout.setContentsMargins(0, 4, 0, 4)
+        view_layout.setSpacing(8)
         self.chk_polar = QCheckBox('极坐标')
         view_layout.addWidget(self.chk_polar)
         self.combo_cut = QComboBox()

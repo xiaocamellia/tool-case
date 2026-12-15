@@ -147,16 +147,20 @@ def main():
     fs_1440 = first_screen_count(win)
 
     # ---- 5. 工作区：可视化 / 真值复核(960 密集面板) / 计算器 ----
-    win.open_tool('数据可视化处理')
+    win.open_tool('数据复核')
     shot(win, 'workspace_viz_1440.png')
 
     win2 = new_window()
     win2.resize(960, 640)
-    win2.open_tool('数据真值复核')
+    win2.open_tool('数据复核')
+    pump(20)
+    # 真值复核是「数据复核」页内的左栏「真值」功能区页
+    viz_panel = win2._tab_panels[0]
+    viz_panel.left_tabs.setCurrentIndex(viz_panel.TRUTH_TAB_INDEX)
     pump(40)
     shot(win2, 'workspace_compare_960.png')
-    sb = win2.compare_left_scroll.verticalScrollBar()
-    print('compare@960 left width:', win2.compare_splitter.sizes(),
+    sb = viz_panel.truth_panel.compare_left_scroll.verticalScrollBar()
+    print('compare@960 left width:', viz_panel.truth_panel.compare_splitter.sizes(),
           '| scrollbar max:', sb.maximum())
 
     win2.open_tool('指标计算器')
@@ -229,8 +233,8 @@ def main():
     e_focus = _row('输入 focus', _QLE())
     e_focus.setText('焦点 2px 环')
 
-    card_default = _ToolCard('viz', '数据可视化处理', '雷达挂飞数据加载、切片、多图绘制与高清导出', 'viz')
-    card_hover = _ToolCard('truth', '数据真值复核', 'GPS 真值插值对齐与误差统计批次导出', 'truth')
+    card_default = _ToolCard('viz', '数据复核', '雷达数据版本化处理、多图绘制与 GPS 真值复核', 'viz')
+    card_hover = _ToolCard('sim', '干涉仪测向仿真', '阵列构型配置与 DOA 估计算法性能仿真', 'sim')
     card_focus = _ToolCard('fmt', '格式转换', 'TR 幅相参数 TXT/BIN 严格转换与逐帧校验', 'fmt')
     from PyQt5.QtWidgets import QHBoxLayout as _HL2
     cards_row = _HL2()

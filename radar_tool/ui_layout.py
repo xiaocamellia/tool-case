@@ -678,8 +678,10 @@ def make_table(rows=0, cols=0, headers=None, *, parent=None,
 #: matplotlib NavigationToolbar 动作文 → 中文 tooltip（纯图标认知成本高）。
 NAV_TOOLBAR_TIPS = {
     'Home': '重置视图', 'Back': '后退', 'Forward': '前进',
-    'Pan': '平移拖动', 'Zoom': '缩放', 'Customize': '配置子图',
-    'Subplots': '子图设置', 'Save': '保存图片',
+    'Pan': '平移拖动', 'Zoom': '框选缩放',
+    'Customize': '图表设置（标题、坐标轴、网格、图例、曲线）',
+    'Subplots': '子图边距设置', 'Save': '保存图片',
+    '绘图工具': '添加容限带、参考线与数据标记',
 }
 
 
@@ -849,7 +851,7 @@ def compact_nav_toolbar(toolbar, icon_px=24):
 NAV_TOOLBAR_ICONS = {
     'Home': 'home', 'Back': 'back', 'Forward': 'forward',
     'Pan': 'pan', 'Zoom': 'zoom', 'Customize': 'config',
-    'Subplots': 'config', 'Save': 'save',
+    'Subplots': 'config', 'Save': 'save', '绘图工具': 'marker',
 }
 
 
@@ -860,8 +862,12 @@ def make_chart_toolbar(canvas, parent, icon_px=24):
     2026-11-28 用户拍板），按动作名换成 :mod:`radar_tool.ui_theme` 的
     线性图标；功能与动作集不改。
     """
-    from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT
-    toolbar = NavigationToolbar2QT(canvas, parent)
+    from .chart_interaction import (
+        chart_navigation_toolbar_class,
+        install_hover_inspector,
+    )
+    install_hover_inspector(canvas)
+    toolbar = chart_navigation_toolbar_class()(canvas, parent)
     toolbar.setObjectName('chartToolbar')
     compact_nav_toolbar(toolbar, icon_px)
     label_nav_toolbar(toolbar)

@@ -7,6 +7,7 @@ from .alignment import (
     apply_time_mapping, calculate_error_metrics, estimate_time_mapping,
     interpolate_at,
 )
+from .atmosphere import apply_range_correction, normalize_atmosphere_config
 from .errors import safe_exception_message
 from .logger import get_logger
 logger = get_logger('compare_core')
@@ -20,7 +21,10 @@ METRIC_BY_KEY = {item['key']: item for item in METRIC_DEFINITIONS}
 MAX_PLOT_POINTS = 6000
 
 METRIC_COLUMN_ALIASES = {
-    'distance': ('距离', '目标距离', '斜距', '目标斜距', 'dist', 'distance', 'range'),
+    'distance': (
+        '距离', '目标距离', '斜距', '目标斜距', '本地测距', '本地距离',
+        'dist', 'distance', 'range',
+    ),
     'speed': ('速度', '目标速度', '径向速度', 'speed', 'velocity', 'radialspeed'),
     'azimuth': ('方位角', '目标方位角', '方位', 'azi', 'azimuth'),
     'elevation': ('俯仰角', '目标俯仰角', '俯仰', 'elv', 'elev', 'elevation', 'pitch'),
@@ -70,7 +74,10 @@ def _decimate_plot_arrays(*arrays, max_points=MAX_PLOT_POINTS):
     return tuple(np.asarray(array)[indices] for array in arrays)
 
 
-def resample_values_to_rate(src_time_s, values, target_hz, method='linear'):
+def resample_values_to_rate(
+    src_time_s, values, target_hz, method='linear', preserve_gaps=False,
+    nominal_step_s=None,
+):
     """Resample a timed series onto a uniform target-rate grid (seconds).
 
     Returns ``(src_time_s, grid_time_s, interpolated)``. Out-of-range grid
@@ -94,6 +101,45 @@ def resample_values_to_rate(src_time_s, values, target_hz, method='linear'):
     grid_count = int(np.floor((last_s - start_s) * target_hz)) + 1
     grid_time_s = start_s + np.arange(grid_count, dtype=float) / target_hz
     interpolated = interpolate_at(src_time_s, values, grid_time_s, method)
+    if preserve_gaps:
+        # 雷达预处理过滤掉的野值会形成时间缺口；重采样时不能把缺口两侧
+        # 线性连起来（否则缺口中会凭空产生样点）。缺口内部网格保持 NaN。
+        finite_source = np.sort(
+            np.asarray(src_time_s, dtype=float)[np.isfinite(src_time_s)]
+        )
+        if len(finite_source) >= 2:
+            source_diffs = np.diff(finite_source)
+            positive = source_diffs[source_diffs > 0]
+            if len(positive):
+                if (
+                    nominal_step_s is not None
+                    and np.isfinite(float(nominal_step_s))
+                    and float(nominal_step_s) > 0
+                ):
+                    nominal = float(nominal_step_s)
+                else:
+                    nominal = float(np.median(positive))
+                gap_positions = np.flatnonzero(
+                    source_diffs > nominal * 1.5
+                )
+                if len(gap_positions):
+                    gap_left = finite_source[gap_positions]
+                    gap_right = finite_source[gap_positions + 1]
+                    idx = (
+                        np.searchsorted(
+                            gap_left, grid_time_s, side='right'
+                        )
+                        - 1
+                    )
+                    valid_idx = idx >= 0
+                    inside = np.zeros(len(grid_time_s), dtype=bool)
+                    if np.any(valid_idx):
+                        safe = idx[valid_idx]
+                        inside[valid_idx] = (
+                            (grid_time_s[valid_idx] > gap_left[safe])
+                            & (grid_time_s[valid_idx] < gap_right[safe])
+                        )
+                    interpolated[inside] = np.nan
     return src_time_s, grid_time_s, interpolated
 
 
@@ -226,6 +272,21 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
         raise ValueError('雷达目标帧率必须大于 0')
     interpolation = payload['interpolation']
     reference_key = payload['reference_key']
+    atmosphere_payload = payload.get('atmosphere') or {'enabled': False}
+    atmosphere_cfg = normalize_atmosphere_config(atmosphere_payload)
+    atmosphere_enabled = bool(atmosphere_cfg.get('enabled'))
+    atmosphere_elevation = (
+        atmosphere_payload.get('elevation_source')
+        if isinstance(atmosphere_payload, dict) else None
+    )
+    if atmosphere_enabled and 'distance' not in payload['series']:
+        raise ValueError('大气修正针对雷达距离，请先启用“距离”复核维度')
+    atmosphere_diagnostics = {
+        'enabled': False,
+        'model': atmosphere_cfg['model'],
+        'site_name': atmosphere_cfg['site_name'],
+        'site_altitude_m': atmosphere_cfg['site_altitude_m'],
+    }
 
     t_radar_src = radar_sample / radar_existing_hz
     resample_radar = abs(radar_target_hz - radar_existing_hz) > (
@@ -239,19 +300,46 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
         src_time_s, grid_time_s, gps_interpolated = resample_values_to_rate(
             gps_time_s, item['truth_source'], gps_target_hz, interpolation,
         )
-        radar_input = np.asarray(item['radar_source'], dtype=float)
+        radar_input_raw = np.asarray(item['radar_source'], dtype=float)
+        atmosphere_delay_input = None
+        if atmosphere_enabled and key == 'distance':
+            radar_input, atmosphere_delay_input, atmo_info = (
+                apply_range_correction(
+                    radar_input_raw, atmosphere_cfg,
+                    elevation_deg=atmosphere_elevation,
+                )
+            )
+            atmosphere_diagnostics = atmo_info
+        else:
+            radar_input = radar_input_raw
         if resample_radar:
             _src, radar_time, radar_values = resample_values_to_rate(
                 t_radar_src, radar_input, radar_target_hz,
-                interpolation,
+                interpolation, preserve_gaps=True,
+                nominal_step_s=1.0 / radar_existing_hz,
             )
+            if atmosphere_delay_input is not None:
+                _src, _grid, atmosphere_delay_target = resample_values_to_rate(
+                    t_radar_src, atmosphere_delay_input, radar_target_hz,
+                    interpolation, preserve_gaps=True,
+                    nominal_step_s=1.0 / radar_existing_hz,
+                )
+            else:
+                atmosphere_delay_target = None
         else:
             radar_time = t_radar_src
             radar_values = radar_input
+            atmosphere_delay_target = atmosphere_delay_input
+        radar_values_uncorrected = (
+            radar_values + atmosphere_delay_target
+            if atmosphere_delay_target is not None else radar_values
+        )
         series[key] = {
             **item,
             'radar_source': radar_values,
-            'radar_source_input': radar_input,
+            'radar_source_uncorrected': radar_values_uncorrected,
+            'radar_source_input': radar_input_raw,
+            'atmosphere_delay': atmosphere_delay_target,
             'radar_time': radar_time,
             'gps_interpolated': gps_interpolated,
         }
@@ -348,7 +436,15 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
             'removed': int(len(pair_mask) - np.count_nonzero(pair_mask)),
             'kept': int(np.count_nonzero(pair_mask)),
         }
-        fine_payload = {**payload, 'manual_offset_s': 0.0}
+        # 粗对齐已负责把两段不同长度/不同时间窗的数据放到重叠区间；精对齐
+        # 只做小幅修正，限制搜索范围避免周期性信号被“再对齐”到别的峰。
+        fine_payload = {
+            **payload,
+            'manual_offset_s': 0.0,
+            'max_shift_ratio': min(
+                float(payload.get('max_shift_ratio', 0.25)), 0.25
+            ),
+        }
         fine_mapping, candidates = _estimate_fixed_scale_alignment(
             radar_time, np.where(pair_mask, ref_radar, np.nan),
             radar_time, np.where(pair_mask, coarse_truth, np.nan), fine_payload,
@@ -363,6 +459,28 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
         }
     else:
         raise ValueError(f'不支持的复核阶段: {stage}')
+
+    # 误差只在“对齐后的实际重叠区间”内计算：雷达可能比 GPS 长很多，甚至
+    # 两段数据来自不同时间窗；重叠区间之外的雷达样点不参与指标和剔野。
+    scale = float(mapping.get('query_scale', 1.0))
+    offset_s = float(mapping.get('query_offset_s', 0.0))
+    query_time = scale * radar_time + offset_s
+    grid_start = float(np.nanmin(gps_interpolated_sample))
+    grid_end = float(np.nanmax(gps_interpolated_sample))
+    overlap_mask = (
+        np.isfinite(radar_time)
+        & np.isfinite(query_time)
+        & (query_time >= grid_start - 1e-12)
+        & (query_time <= grid_end + 1e-12)
+        & np.isfinite(reference['radar_source'])
+    )
+    overlap_count = int(np.count_nonzero(overlap_mask))
+    if overlap_count < 2:
+        raise ValueError(
+            '对齐后的雷达与 GPS 时间范围没有重叠：请检查 GPS 时间列/单位、'
+            '帧率参数，或调整“粗对齐时间偏移”/“最大平移比例”。'
+        )
+    pair_mask = np.asarray(pair_mask, dtype=bool) & overlap_mask
 
     report(55, '计算误差指标')
     ensure_not_cancelled()
@@ -388,6 +506,9 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
             radar_time, gps_interpolated_sample, gps_interpolated,
             mapping, interpolation,
         )
+        # 明确只保留对齐重叠区间内的样点，避免长雷达段参与误差统计。
+        radar = np.where(overlap_mask, radar, np.nan)
+        aligned_truth = np.where(overlap_mask, aligned_truth, np.nan)
         if stage == 'fine':
             radar = np.where(pair_mask, radar, np.nan)
             aligned_truth = np.where(pair_mask, aligned_truth, np.nan)
@@ -397,7 +518,9 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
         metrics = calculate_error_metrics(radar, aligned_truth, config['angular'])
         metric_results[key] = {
             'config': config, 'radar': radar, 'truth': aligned_truth,
-            'raw_radar': item['radar_source'],
+            'raw_radar': item['radar_source_uncorrected'],
+            'raw_radar_atmosphere_corrected': item['radar_source'],
+            'atmosphere_delay': item.get('atmosphere_delay'),
             'raw_radar_source': item.get(
                 'radar_source_input', item['radar_source']
             ),
@@ -409,6 +532,13 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
         result[f'gps_aligned_{key}'] = aligned_truth
         result[f'error_{key}'] = error
 
+    if atmosphere_enabled:
+        distance_result = metric_results.get('distance')
+        if distance_result is not None:
+            delay_values = distance_result.get('atmosphere_delay')
+            if delay_values is not None:
+                result['atmosphere_delay_distance'] = delay_values
+
     public_mapping = _sample_mapping(mapping, radar_target_hz)
     public_candidates = [
         _sample_mapping(item, radar_target_hz) for item in candidates
@@ -418,6 +548,7 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
     ))
     aligned_valid = int(metric_results[reference_key]['metrics']['count'])
     paired_count = int(np.count_nonzero(pair_mask))
+    overlap_indices = np.flatnonzero(overlap_mask)
     metrics_summary = {
         'stage': stage, 'alignment': public_mapping,
         'reference_metric': reference_key,
@@ -439,8 +570,19 @@ def _compute_truth_review(payload, cancel_event=None, progress_callback=None):
         'truth_samples_after_interpolation': int(len(gps_interpolated_sample)),
         'truth_valid_samples_after_interpolation': interpolated_valid,
         'truth_valid_samples_after_alignment': aligned_valid,
+        'alignment_overlap_samples': overlap_count,
+        'alignment_overlap_start_s': (
+            float(radar_time[overlap_indices[0]])
+            if len(overlap_indices) else float('nan')
+        ),
+        'alignment_overlap_end_s': (
+            float(radar_time[overlap_indices[-1]])
+            if len(overlap_indices) else float('nan')
+        ),
+        'radar_target_samples_total': int(len(radar_time)),
         'paired_samples_after_outlier_removal': paired_count,
         'outlier_removal': outlier_info,
+        'atmosphere_correction': atmosphere_diagnostics,
         'interpolation': interpolation,
         'metrics': {key: value['metrics'] for key, value in metric_results.items()},
         'fields': {

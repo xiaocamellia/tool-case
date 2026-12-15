@@ -14,7 +14,6 @@ from PyQt5.QtCore import Qt
 
 from . import __version__
 from .background_tasks import TaskRegistry
-from .compare_analysis import CompareAnalysisMixin
 from .ui_layout import (LabeledProgressBar, ResponsiveSplitMixin,
                         limit_input_widths, split_panes)
 from .ui_theme import (SPACING_PX,
@@ -25,7 +24,7 @@ from .logger import get_logger
 logger = get_logger('main_window')
 
 
-class MainWindow(QMainWindow, CompareAnalysisMixin):
+class MainWindow(QMainWindow):
     """便携化工具箱主窗口"""
 
     #: 窄屏页签短名（V2 §4.1 宽度预算）。全称仍在 ``_tab_names`` 中，
@@ -33,7 +32,7 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
     #: 实测：全称 9 项在 Microsoft YaHei 10pt 下需 1471px，1024 窗口必然
     #: 出现滚动箭头；短名 + 9pt + 8px 内边距为 942px，可完整显示。
     _TAB_NAMES_COMPACT = [
-        '数据可视化', '真值复核', '测向仿真', '校正自动化', '阵列设计',
+        '数据复核', '测向仿真', '校正自动化', '阵列设计',
         '指标计算', '格式转换', '频谱分析', '校验计算', '试验记录', '坐标账本', '摸鱼游戏',
     ]
     _COMPACT_WIDTH_THRESHOLD = 1280
@@ -55,28 +54,9 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
         self.setMinimumSize(1024, 640)
         self.resize(1280, 800)
 
-        self.compare_test_df = None
-        self.compare_test_original_df = None
-        self.compare_test_source_indices = None
-        self.compare_preprocess_revision = 0
-        self.compare_truth_df = None
-        self.compare_test_filepath = ''
-        self.compare_truth_filepath = ''
-        self.compare_meta_cols = None
-        self.compare_meta_filepath = ''
-        self.compare_last_result = None
-        self.compare_last_output = None
-        self.compare_last_metrics = None
-        self.compare_last_interpolated_count = None
-        self.compare_last_interpolated_valid_count = None
-        self.compare_last_aligned_valid_count = None
-        self.compare_last_paired_count = None
-        self.compare_coarse_output = None
-        self.compare_coarse_mapping = None
-
         self._init_ui()
         self._apply_theme()
-        logger.info('程序启动 — 主窗口已创建 (仅初始化可视化面板)')
+        logger.info('程序启动 — 主窗口已创建 (仅初始化数据复核面板)')
 
     def _init_ui(self):
         central = QWidget()
@@ -133,7 +113,6 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
         show_game = settings.get_bool('ui/show_game_tab', False)
         self._tab_factories = [
             self._create_viz_tab,
-            self._create_compare_tab,
             self._create_interferometer_tab,
             self._create_calibration_tab,
             self._create_array_designer_tab,
@@ -145,8 +124,7 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
             self._create_coord_ledger_tab,
         ]
         self._tab_names = [
-            '数据可视化处理',
-            '数据真值复核',
+            '数据复核',
             '干涉仪测向仿真',
             '测向校正自动化',
             '阵列设计助手',
@@ -164,7 +142,7 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
         self._tab_loaded = [False] * len(self._tab_names)
         self._tab_failed = [False] * len(self._tab_names)  # G-02 第三态
 
-        # 第 0 页（可视化）立即创建并添加到 tabs
+        # 第 0 页（数据复核）立即创建并添加到 tabs
         panel0 = self._lazy_create_or_get_panel(0)
         self.feature_tabs.addTab(panel0, self._tab_names[0])
         for i in range(1, len(self._tab_names)):
@@ -186,7 +164,7 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
         # 首页只拿到真实存在的页签（摸鱼游戏可能被设置隐藏）
         self.home_panel.set_available_names(self._tab_names)
 
-        logger.info('UI 初始化完成: 工具首页(默认) + 可视化(已加载) + %d个面板(延迟加载)',
+        logger.info('UI 初始化完成: 工具首页(默认) + 数据复核(已加载) + %d个面板(延迟加载)',
                     max(len(self._tab_names) - 1, 0))
 
         self.status_label = QLabel('就绪')
@@ -430,9 +408,6 @@ class MainWindow(QMainWindow, CompareAnalysisMixin):
     def _create_viz_tab(self):
         from .visualization_panel import VisualizationPanel
         return VisualizationPanel(self)
-
-    def _create_compare_tab(self):
-        return self._create_compare_analysis_page()
 
     def _create_interferometer_tab(self):
         from .interferometer_sim import InterferometerSimPanel

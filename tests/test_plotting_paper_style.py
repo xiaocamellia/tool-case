@@ -24,6 +24,7 @@ from radar_tool.plotting import (
     export_figure,
     paper_style,
     restyle_figure_from_rc,
+    restyle_axes_from_rc,
 )
 
 
@@ -147,6 +148,19 @@ def test_restyle_applies_paper_tick_direction():
         # Tick 长度/方向通过 tick params 或 minor 可见性体现
         assert PAPER_RC_PARAMS['xtick.direction'] == 'in'
         assert matplotlib.rcParams['xtick.direction'] == 'in'
+
+
+def test_restyle_axes_accepts_tick_size_keyword():
+    """刷新刻度参数必须真正生效（曾误用 major_size 导致每个轴都 ValueError 被跳过）。"""
+    fig = Figure(figsize=(4, 3))
+    FigureCanvasAgg(fig)
+    ax = fig.subplots()
+    ax.plot([1, 2, 3], [1, 4, 2])
+    with paper_style():
+        restyle_axes_from_rc(ax)  # 旧实现抛 ValueError: keyword major_size ...
+    tick = ax.xaxis.get_major_ticks()[0]
+    assert ax.xaxis._major_tick_kw.get('tickdir') == 'in'
+    assert tick.tick1line.get_markersize() == PAPER_RC_PARAMS['xtick.major.size']
 
 
 # ---------------------------------------------------------------------------

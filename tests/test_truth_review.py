@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from radar_tool.compare_analysis import (
     _compute_truth_review, resample_values_to_rate,
@@ -16,6 +17,27 @@ from radar_tool.alignment import (
 
 def test_cross_correlation_does_not_shift_constant_series():
     assert best_lag_by_xcorr(np.ones(30), np.ones(30), max_lag=10) == 0
+
+
+def test_truth_load_payload_builds_version_store_in_loader(tmp_path):
+    """真值加载负载已在后台路径里建好版本库，UI 线程不再写大 CSV。"""
+    from radar_tool.compare_data import _load_compare_truth_payload
+
+    path = tmp_path / '真值.txt'
+    np.savetxt(
+        path,
+        np.column_stack([
+            np.arange(20, dtype=float) * 0.128,
+            np.arange(20, dtype=float) + 100.0,
+        ]),
+    )
+
+    payload = _load_compare_truth_payload(str(path))
+
+    assert payload['kind'] == 'truth'
+    assert payload['version_store'] is not None
+    assert payload['version_store'].current_version.row_count == 20
+    assert (tmp_path / 'image' / '真值_v000.csv').is_file()
 
 
 def test_prepare_timed_series_keeps_pairs_and_merges_duplicate_times():
@@ -85,6 +107,22 @@ def test_resample_values_to_rate_interpolates_by_timestamp_without_stretching():
     np.testing.assert_allclose(actual, 3.0 * grid_s + 2.0)
 
 
+def test_resample_preserves_filter_gaps_with_known_nominal_step():
+    """大量隔点过滤时，按原雷达帧率识别缺口，缺口内不补样点。"""
+    source_time = np.arange(10, dtype=float) * 0.128
+    keep = np.arange(10) % 2 == 0
+    kept_time = source_time[keep]
+    kept_values = kept_time * 10.0
+    _src, grid, actual = resample_values_to_rate(
+        kept_time, kept_values, target_hz=125.0,
+        preserve_gaps=True, nominal_step_s=0.128,
+    )
+    # 125 Hz 网格步长 8 ms，0.256 s 正好落在网格上；只有原保留样点位置有限
+    assert np.isfinite(actual).sum() == 5
+    finite_positions = np.flatnonzero(np.isfinite(actual))
+    assert finite_positions.tolist() == [0, 32, 64, 96, 128]
+
+
 def _base_payload(
     *, radar_existing_hz=1.0 / 0.128, radar_target_hz=1.0 / 0.128,
     gps_target_hz=1.0 / 0.128, gps_time_source='column',
@@ -137,6 +175,39 @@ def test_two_stage_review_keeps_zero_bias_for_coarse_and_removes_pairs_for_fine(
     assert np.isnan(fine['result'].loc[30, 'radar_distance'])
     assert np.isnan(fine['result'].loc[30, 'gps_aligned_distance'])
     assert fine['metric_results']['distance']['metrics']['rmse'] < 0.02
+
+
+def test_atmosphere_correction_is_applied_to_radar_distance_before_alignment():
+    payload = _base_payload()
+    radar_sample = payload['radar_sample']
+    gps_time = payload['gps_time']
+    truth = 10_000.0 + np.sin(gps_time)
+    delay = 276.77e-6 * 10_000.0  # appendix-B table N at 1 km, 10 km range
+    radar = 10_000.0 + np.sin(radar_sample * 0.128) + delay
+    payload['series']['distance']['radar_source'] = radar
+    payload['series']['distance']['truth_source'] = truth
+    payload['atmosphere'] = {
+        'enabled': True,
+        'model': 'refractivity_at_target',
+        'site_altitude_m': 0.0,
+        'weather_mode': 'standard',
+        'target_altitude_m': 1000.0,
+    }
+    coarse = _compute_truth_review(payload)
+    metric = coarse['metric_results']['distance']
+    assert coarse['metrics_summary']['atmosphere_correction']['enabled']
+    assert coarse['metrics_summary']['atmosphere_correction']['n_site'] == \
+        pytest.approx(318.82)
+    assert metric['atmosphere_delay'][0] == pytest.approx(
+        276.77e-6 * radar[0], rel=1e-9
+    )
+    # The raw export series remains the uncorrected radar measurement.
+    assert metric['raw_radar'][0] == pytest.approx(radar[0])
+    assert metric['raw_radar_atmosphere_corrected'][0] == pytest.approx(
+        radar[0] - 276.77e-6 * radar[0], rel=1e-9
+    )
+    assert metric['metrics']['mean_error'] == pytest.approx(0.0, abs=0.02)
+    assert 'atmosphere_delay_distance' in coarse['result'].columns
 
 
 def test_dual_target_rates_time_domain_alignment_different_frequencies():
@@ -222,6 +293,115 @@ def test_gps_rate_time_source_builds_axis_without_column():
     assert coarse['metrics_summary']['gps_time_column'] == ''
     grid = coarse['gps_interpolated_sample']
     assert abs((grid[1] - grid[0]) - 0.128) < 1e-12
+
+
+def test_partial_overlap_aligns_gps_window_and_scores_only_overlap():
+    """雷达长于 GPS、且 GPS 只覆盖中间一段：自动找重叠窗口并按重叠段算误差。"""
+    radar_hz = 1.0 / 0.128
+    radar_sample = np.arange(780, dtype=float)
+    radar_time = radar_sample / radar_hz
+
+    def signal(t):
+        return (
+            100.0 + 0.01 * (t - 50.0) ** 2
+            + 3.0 * np.sin(0.31 * t)
+            + 4.0 * np.exp(-((t - 72.0) / 7.0) ** 2)
+        )
+
+    radar = signal(radar_time) + 5.0       # 恒定零偏用于检验粗对齐
+    gps_time = np.arange(0.0, 20.0, 0.256)  # 只对应雷达 60–80 s 段
+    truth = signal(60.0 + gps_time)
+    config = {
+        'key': 'distance', 'label': '距离', 'unit': 'm', 'angular': False,
+        'radar_col': '距离', 'truth_col': '距离',
+        'radar_bias': 0.0, 'truth_bias': 0.0,
+    }
+    payload = {
+        'stage': 'coarse', 'radar_sample': radar_sample,
+        'gps_time': gps_time, 'gps_time_column': '时间',
+        'gps_time_unit': 's', 'gps_time_source': 'column',
+        'radar_existing_hz': radar_hz, 'radar_target_hz': radar_hz,
+        'gps_existing_hz': 1.0 / 0.256, 'gps_target_hz': radar_hz,
+        'series': {'distance': {
+            'config': config, 'radar_source': radar, 'truth_source': truth,
+        }},
+        'reference_key': 'distance', 'method': 'xcorr',
+        'interpolation': 'linear', 'max_shift_ratio': 1.0,
+        'scale_span': 0.3, 'manual_offset_s': 0.0,
+        'outlier_threshold': 0.0, 'coarse_mapping': None,
+        'preprocess_revision': 0,
+    }
+
+    coarse = _compute_truth_review(payload)
+    summary = coarse['metrics_summary']
+    offset_s = coarse['mapping']['query_offset_samples'] / radar_hz
+    metrics = coarse['metric_results']['distance']['metrics']
+
+    # GPS 的相对 0 秒对应雷达约 60 秒 → 平移约 -60 s。
+    assert abs(offset_s + 60.0) < 0.1
+    assert 150 <= metrics['count'] <= 160
+    assert summary['alignment_overlap_samples'] == metrics['count']
+    assert summary['paired_samples_after_outlier_removal'] == metrics['count']
+    assert 59.5 <= summary['alignment_overlap_start_s'] <= 60.5
+    assert 79.0 <= summary['alignment_overlap_end_s'] <= 80.0
+    # 误差只基于重叠段：剔除恒定零偏后几乎无残差。
+    assert abs(metrics['mean_error'] - 5.0) < 0.02
+    assert metrics['std_error'] < 0.02
+
+
+def test_filtered_radar_gap_is_kept_as_nan_and_excluded_from_error():
+    """雷达中间滤掉野值形成时间缺口：重采样不得补点，误差只用保留样点。"""
+    radar_existing_hz = 1.0 / 0.128
+    radar_target_hz = 100.0
+    source_indices = np.r_[np.arange(0, 40), np.arange(50, 80)].astype(float)
+    radar_time_s = source_indices / radar_existing_hz
+
+    def signal(t):
+        return 100.0 + 0.01 * (t - 5.0) ** 2 + 2.0 * np.sin(0.7 * t)
+
+    radar = signal(radar_time_s)
+    gps_time = np.arange(0.0, 10.0, 0.256)
+    truth = signal(gps_time)
+    config = {
+        'key': 'distance', 'label': '距离', 'unit': 'm', 'angular': False,
+        'radar_col': '距离', 'truth_col': '距离',
+        'radar_bias': 0.0, 'truth_bias': 0.0,
+    }
+    payload = {
+        'stage': 'coarse', 'radar_sample': source_indices,
+        'gps_time': gps_time, 'gps_time_column': '时间',
+        'gps_time_unit': 's', 'gps_time_source': 'column',
+        'radar_existing_hz': radar_existing_hz,
+        'radar_target_hz': radar_target_hz,
+        'gps_existing_hz': 1.0 / 0.256,
+        'gps_target_hz': radar_existing_hz,
+        'series': {'distance': {
+            'config': config, 'radar_source': radar, 'truth_source': truth,
+        }},
+        'reference_key': 'distance', 'method': 'xcorr',
+        'interpolation': 'linear', 'max_shift_ratio': 1.0,
+        'scale_span': 0.3, 'manual_offset_s': 0.0,
+        'outlier_threshold': 0.0, 'coarse_mapping': None,
+        'preprocess_revision': 0,
+    }
+
+    output = _compute_truth_review(payload)
+    result = output['result']
+    times = np.asarray(output['radar_sample'], dtype=float) / radar_target_hz
+    gap_start = 40 / radar_existing_hz
+    gap_end = 50 / radar_existing_hz
+    in_gap = (times > gap_start + 1e-9) & (times < gap_end - 1e-9)
+
+    # 过滤缺口内不能出现插值补出来的假样点
+    assert np.count_nonzero(in_gap) > 100
+    assert np.isnan(result.loc[in_gap, 'radar_distance']).all()
+    # 缺口外的保留样点仍参与对齐与误差统计
+    metrics = output['metric_results']['distance']['metrics']
+    summary = output['metrics_summary']
+    assert metrics['count'] > 700
+    assert metrics['rmse'] < 0.05
+    assert summary['alignment_overlap_samples'] == metrics['count']
+    assert summary['paired_samples_after_outlier_removal'] == metrics['count']
 
 
 def test_multiple_outlier_dimensions_remove_union_but_alignment_uses_reference():

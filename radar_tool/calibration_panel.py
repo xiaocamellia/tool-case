@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -63,12 +64,13 @@ from .export_safety import (
 from .logger import get_logger
 from .plotting import export_figure
 from .ui_theme import (
-    CHART_COLORS, TOKENS, set_button_icon, set_prop, set_variant,
+    CHART_COLORS, TOKENS, set_button_icon, set_prop, set_text_tone, set_variant,
     style_primary_button, style_warning_button, SPACING_PX, SIZES_PX,
 )
 from .ui_layout import (
     FlowLayout, ResponsiveSplitMixin, bounded_scroll, fit_columns_to_content,
-    fill_tooltip, make_chart_toolbar, set_table_height, sync_form_label_width,
+    fit_table_rows, fill_tooltip, make_chart_toolbar, set_table_height,
+    sync_form_label_width,
 )
 from .ui_result_card import KpiCard
 from . import fmt
@@ -186,9 +188,15 @@ class CalibrationPanel(QWidget, ResponsiveSplitMixin):
                               SPACING_PX['sp6'], SPACING_PX['sp6'])
         root.setSpacing(SPACING_PX['sp4'])
 
-        toolbar = QHBoxLayout()
-        toolbar.setContentsMargins(0, 0, 0, 0)
-        # 页面标题由工作区栏唯一承担（I7），不再在面板里重复。
+        toolbar_card = QFrame()
+        toolbar_card.setObjectName('toolbarCard')
+        toolbar = QHBoxLayout(toolbar_card)
+        toolbar.setContentsMargins(SPACING_PX['sp5'], SPACING_PX['sp4'],
+                                   SPACING_PX['sp5'], SPACING_PX['sp4'])
+        toolbar.setSpacing(SPACING_PX['sp4'])
+        toolbar_hint = QLabel('标定数据导入 · 批次参数寻优与误差对比')
+        set_text_tone(toolbar_hint, 'muted')
+        toolbar.addWidget(toolbar_hint)
         toolbar.addStretch()
 
         self.btn_run = QPushButton('开始校正')
@@ -214,7 +222,7 @@ class CalibrationPanel(QWidget, ResponsiveSplitMixin):
         self.btn_export.clicked.connect(self._export_result)
         self.btn_export.setEnabled(False)
         toolbar.addWidget(self.btn_export)
-        root.addLayout(toolbar)
+        root.addWidget(toolbar_card)
 
         splitter = QSplitter(Qt.Horizontal)
         splitter.setChildrenCollapsible(False)
@@ -349,8 +357,8 @@ class CalibrationPanel(QWidget, ResponsiveSplitMixin):
         self.matrix_table.setVerticalHeaderLabels(['X', 'Y', 'Z'])
         fit_columns_to_content(self.matrix_table)
         self.matrix_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.matrix_table.verticalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        set_table_height(self.matrix_table, visible_rows=3)
+        self.matrix_table.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
+        fit_table_rows(self.matrix_table, 3)
         fixed_layout.addWidget(self.matrix_table, 6, 0, 1, 2)
         layout.addWidget(fixed_group)
 
@@ -934,7 +942,7 @@ class CalibrationPanel(QWidget, ResponsiveSplitMixin):
             axis.set_title(title)
             axis.set_ylabel('误差 (deg)')
             axis.grid(True, alpha=0.25)
-            axis.legend(loc='best')
+            axis.legend(loc='upper right')
         axes[1].set_xlabel('样本序号')
         self.figure.tight_layout()
         self.canvas.draw_idle()

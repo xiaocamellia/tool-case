@@ -68,6 +68,12 @@ class TruthReviewPanelTests(unittest.TestCase):
         while getattr(host, '_compare_load_thread', None) is not None:
             self.assertLess(time.monotonic(), deadline, '数据加载线程超时')
             self.app.processEvents(QEventLoop.AllEvents, 20)
+
+    def _wait_for_dataset_load(self, panel):
+        deadline = time.monotonic() + 10
+        while getattr(panel, '_dataset_load_thread', None) is not None:
+            self.assertLess(time.monotonic(), deadline, '数据集加载线程超时')
+            self.app.processEvents(QEventLoop.AllEvents, 20)
             time.sleep(0.001)
         self.app.processEvents()
 
@@ -123,7 +129,12 @@ class TruthReviewPanelTests(unittest.TestCase):
         )
         self.assertNotIn('aligned_time_s', host.compare_last_result.columns)
         self.assertTrue(host.btn_cmp_run.isEnabled())
-        self.assertEqual(host.tabs_cmp_results.count(), 10)
+        # 结果图不再嵌入页签：10 张结果图（含大气修正量） + 页内结果列表
+        self.assertEqual(len(host.compare_figures), 10)
+        self.assertEqual(host.list_cmp_results.count(), 10)
+        self.assertLessEqual(
+            host.list_cmp_results.currentRow(), 9,
+        )
         plotted_lengths = [
             len(line.get_xdata())
             for axis in host.compare_figures['overview'].axes
@@ -486,23 +497,276 @@ class TruthReviewPanelTests(unittest.TestCase):
         )
         host.close()
 
-    def test_truth_review_and_visualization_keep_independent_data_state(self):
+    def test_truth_review_shares_visualization_dataset_until_manual_load(self):
+        """合并后契约：真值复核默认接入「数据绘图」当前版本，
+        手动另选雷达文件后不再自动跟随。"""
         with tempfile.TemporaryDirectory() as directory:
             data_path = os.path.join(directory, 'RADAR.txt')
+            columns_path = os.path.join(directory, 'RADAR列名.txt')
             np.savetxt(data_path, np.arange(40, dtype=float).reshape(10, 4))
+            with open(columns_path, 'w', encoding='utf-8') as handle:
+                handle.write('目标距离\n目标速度\n目标方位角\n目标俯仰角\n')
 
             window = MainWindow()
             visualization = window._tab_panels[0]
-            window._lazy_create_or_get_panel(1)
+            visualization.load_dataset_paths([data_path])
+            self._wait_for_dataset_load(visualization)
+
+            # 打开真值复核工作区：应自动接入共享数据版本
+            # 真值复核是「数据复核」单界面内的左栏「真值」页
+            visualization.left_tabs.setCurrentIndex(
+                visualization.TRUTH_TAB_INDEX
+            )
+            self.app.processEvents()
+            truth = visualization.truth_panel
+            self.assertIsNotNone(truth)
+            self.assertIsNotNone(truth.compare_test_df)
+            self.assertFalse(truth.manual_radar)
+            self.assertEqual(len(truth.compare_test_df), 10)
+
+            # 手动另选雷达文件后进入手动模式，不再跟随共享数据
             with patch(
-                'radar_tool.compare_analysis.QFileDialog.getOpenFileName',
+                'radar_tool.compare_data.QFileDialog.getOpenFileName',
                 return_value=(data_path, ''),
             ):
-                window.load_compare_test_data()
+                truth.load_compare_test_data()
+            self._wait_for_compare_file_load(truth)
 
-            self.assertIsNotNone(window.compare_test_df)
-            self.assertEqual(visualization.datasets, {})
-            self.assertIsNone(visualization.current_df)
+            self.assertTrue(truth.manual_radar)
+            truth.sync_shared_radar()
+            self.assertTrue(truth.manual_radar)
+            window.close()
+
+    def test_truth_preprocessing_creates_versions_and_updates_input(self):
+        """真值数据同样可截取/过滤（版本化），复核输入随之更新。"""
+        with tempfile.TemporaryDirectory() as directory:
+            truth_path = os.path.join(directory, 'GPS.txt')
+            rows = 40
+            sample = np.arange(rows, dtype=float)
+            np.savetxt(
+                truth_path,
+                np.column_stack([
+                    1_700_000_000.0 + sample * 0.128,
+                    100.0 + sample,
+                    sample * 0.5,
+                ]),
+            )
+
+            window = MainWindow()
+            visualization = window._tab_panels[0]
+            visualization.left_tabs.setCurrentIndex(
+                visualization.TRUTH_TAB_INDEX
+            )
+            truth = visualization.truth_panel
+            self.assertIsNotNone(truth)
+
+            with patch(
+                'radar_tool.compare_data.QFileDialog.getOpenFileName',
+                return_value=(truth_path, ''),
+            ):
+                truth.load_compare_truth_data()
+            self._wait_for_compare_file_load(truth)
+
+            store = truth.truth_store
+            self.assertIsNotNone(store)
+            self.assertEqual(len(store), 1)
+            self.assertEqual(truth.compare_truth_df.shape[0], rows)
+
+            # ① 截取：行 5–24 生成真值子版本
+            truth.spin_truth_start.setValue(5)
+            truth.spin_truth_end.setValue(24)
+            truth.slice_truth_version()
+            self.assertEqual(len(store), 2)
+            self.assertEqual(truth.compare_truth_df.shape[0], 20)
+            self.assertEqual(store.current_version_id, 'v001')
+            self.assertEqual(
+                store.current_version.range_start, 5,
+            )
+
+            # ② 过滤：按第 2 列（100 + 行号）数值区间再筛
+            truth.combo_truth_filter_col.setCurrentIndex(1)
+            truth.edit_truth_filter_min.setText('110')
+            truth.filter_truth_version()
+            self.assertEqual(len(store), 3)
+            self.assertLess(truth.compare_truth_df.shape[0], 20)
+            self.assertEqual(truth.compare_truth_df.shape[1], 3)
+
+            # 撤销两步：回到原始版本
+            truth.go_truth_root_version()
+            self.assertEqual(store.current_version_id, 'v000')
+            self.assertEqual(truth.compare_truth_df.shape[0], rows)
+
+            # 版本写入真值文件自己的 image/ 目录
+            image_dir = os.path.join(directory, 'image')
+            self.assertTrue(
+                os.path.isfile(os.path.join(image_dir, 'GPS_v000.csv'))
+            )
+            self.assertTrue(
+                os.path.isfile(os.path.join(image_dir, 'GPS_versions.json'))
+            )
+            window.close()
+
+    def test_large_truth_slice_runs_in_background(self):
+        """大数据真值截取在后台写盘，界面不冻结，完成后输入随版本更新。"""
+        from radar_tool import viz_version_tasks
+
+        with tempfile.TemporaryDirectory() as directory:
+            truth_path = os.path.join(directory, 'GPS_large.txt')
+            sample = np.arange(40, dtype=float)
+            np.savetxt(
+                truth_path,
+                np.column_stack([
+                    1_700_000_000.0 + sample * 0.128,
+                    100.0 + sample,
+                ]),
+            )
+            window = MainWindow()
+            visualization = window._tab_panels[0]
+            visualization.left_tabs.setCurrentIndex(
+                visualization.TRUTH_TAB_INDEX
+            )
+            truth = visualization.truth_panel
+            with patch(
+                'radar_tool.compare_data.QFileDialog.getOpenFileName',
+                return_value=(truth_path, ''),
+            ):
+                truth.load_compare_truth_data()
+            self._wait_for_compare_file_load(truth)
+
+            store = truth.truth_store
+            self.assertIsNotNone(store)
+            with patch.object(
+                viz_version_tasks, 'VERSION_ASYNC_CELLS', 1
+            ):
+                truth.spin_truth_start.setValue(5)
+                truth.spin_truth_end.setValue(24)
+                truth.slice_truth_version()
+                self.assertTrue(truth._truth_version_busy)
+                self.assertEqual(len(store), 1)
+
+                finished = window.task_registry.wait_for_tasks(
+                    window, timeout_ms=10000
+                )
+                self.assertTrue(finished)
+                self.app.processEvents(QEventLoop.AllEvents, 50)
+
+                self.assertFalse(truth._truth_version_busy)
+                self.assertEqual(len(store), 2)
+                self.assertEqual(store.current_version_id, 'v001')
+                self.assertEqual(truth.compare_truth_df.shape[0], 20)
+            window.close()
+
+    def test_gps_existing_rate_is_editable_and_auto_derived_from_time_column(self):
+        """GPS 现有帧率在时间列模式下也可输入，并会按时间列间隔自动推导。"""
+        host = TruthReviewHost()
+        self.addCleanup(host.close)
+        times = np.arange(20, dtype=float) * 0.5
+        dataframe = pd.DataFrame({
+            '时间': times,
+            '距离': np.arange(20, dtype=float) + 100.0,
+        })
+        host._apply_compare_truth_payload({
+            'kind': 'truth', 'filepath': 'GPS.txt', 'dataframe': dataframe,
+        })
+
+        spin = host.spin_cmp_gps_existing
+        self.assertTrue(spin.isEnabled())
+        self.assertAlmostEqual(spin.value(), 500.0, places=3)
+
+        # 手动修改允许保留（不被下一次普通刷新覆盖）
+        spin.setValue(250.0)
+        self.assertEqual(spin.value(), 250.0)
+
+        # 切换 GPS 时间来源到帧率后仍可编辑
+        source = host.combo_cmp_gps_time_source
+        source.setCurrentIndex(source.findData('rate'))
+        self.assertTrue(spin.isEnabled())
+        spin.setValue(128.0)
+        self.assertEqual(spin.value(), 128.0)
+
+    def test_shared_version_source_indices_keep_filter_gap(self):
+        """共享过滤版本时保留原始样点索引；默认范围覆盖缺口后的尾部样点。"""
+        host = TruthReviewHost()
+        self.addCleanup(host.close)
+        indices = np.array([0, 1, 2, 5, 6, 7, 8, 9, 10, 11], dtype=np.int64)
+        dataframe = pd.DataFrame({
+            '距离': np.arange(len(indices), dtype=float) + 100.0,
+            '速度': np.arange(len(indices), dtype=float),
+        })
+        host._apply_compare_radar_payload({
+            'kind': 'radar',
+            'filepath': '雷达.txt',
+            'column_filepath': '',
+            'column_names': None,
+            'dataframe': dataframe,
+            'source_indices': indices,
+        })
+
+        self.assertEqual(
+            host._current_compare_radar_source_indices().tolist(),
+            indices.tolist(),
+        )
+        self.assertEqual(len(host._current_compare_radar_df()), len(indices))
+        # 默认“末尾”=12（最大原始索引 11 + 1），不能只按行数 10 截断尾部
+        self.assertEqual(host.spin_cmp_range_end.maximum(), 12)
+        self.assertEqual(
+            host._current_compare_radar_df()['距离'].tolist(),
+            dataframe['距离'].tolist(),
+        )
+
+    def test_truth_range_picker_fills_start_and_end_rows(self):
+        """真值同样支持「图上拖选」：对话框确定后回填起止行。"""
+        with tempfile.TemporaryDirectory() as directory:
+            truth_path = os.path.join(directory, 'GPS_pick.txt')
+            sample = np.arange(30, dtype=float)
+            np.savetxt(
+                truth_path,
+                np.column_stack([
+                    1_700_000_000.0 + sample * 0.128,
+                    100.0 + sample,
+                ]),
+            )
+            window = MainWindow()
+            visualization = window._tab_panels[0]
+            visualization.left_tabs.setCurrentIndex(
+                visualization.TRUTH_TAB_INDEX
+            )
+            truth = visualization.truth_panel
+            with patch(
+                'radar_tool.compare_data.QFileDialog.getOpenFileName',
+                return_value=(truth_path, ''),
+            ):
+                truth.load_compare_truth_data()
+            self._wait_for_compare_file_load(truth)
+
+            captured = {}
+
+            class _FakeRangeDialog:
+                def __init__(self, parent, *, column_name, values,
+                             data_label='', start_row=1, end_row=0):
+                    captured['column'] = column_name
+                    captured['rows'] = len(values)
+                    captured['start'] = start_row
+                    captured['end'] = end_row
+                    self.start_row = 7
+                    self.end_row = 15
+
+                def exec_(self):
+                    return 1  # QDialog.Accepted
+
+            with patch(
+                'radar_tool.truth_review_panel.RangeSelectDialog',
+                _FakeRangeDialog,
+            ):
+                truth.pick_truth_range_on_plot()
+
+            self.assertEqual(captured['rows'], 30)
+            self.assertEqual(
+                captured['column'],
+                truth.combo_truth_range_col.currentText(),
+            )
+            self.assertEqual(truth.spin_truth_start.value(), 7)
+            self.assertEqual(truth.spin_truth_end.value(), 15)
             window.close()
 
     def test_complete_export_creates_named_batch_with_bilingual_csv_headers(self):
@@ -552,6 +816,7 @@ class TruthReviewPanelTests(unittest.TestCase):
                 '00_导出元数据.json', '09_复核配置.json',
                 '图件_04_粗对齐差值.png',
                 '图件_05_精对齐曲线.png',
+                '图件_10_大气修正量.png',
             }
             self.assertTrue(expected_files.issubset(set(os.listdir(batch))))
             self.assertFalse([
@@ -896,6 +1161,72 @@ class TruthReviewPanelTests(unittest.TestCase):
         self.assertLess(summary['metrics']['distance']['rmse'], 0.08)
         host.close()
 
+    def test_atmosphere_correction_site_preset_and_invalidation(self):
+        host = TruthReviewHost()
+        sample = np.arange(20, dtype=float)
+        radar_time = sample * 0.128
+        delay = 276.77e-6 * 10_000.0  # appendix-B N at 1 km × 10 km
+        truth_distance = 10_000.0 + 20.0 * np.sin(radar_time)
+        host.compare_test_df = pd.DataFrame({
+            '本地测距': truth_distance + delay,
+        })
+        host.compare_truth_df = pd.DataFrame({
+            '时间': 1_700_000_000.0 + radar_time,
+            '距离': truth_distance,
+        })
+        host._refresh_compare_column_combos()
+        host.combo_cmp_method.setCurrentIndex(
+            host.combo_cmp_method.findData('single_point')
+        )
+        host.check_cmp_atmo_enabled.setChecked(True)
+        host.combo_cmp_atmo_site.setCurrentIndex(
+            host.combo_cmp_atmo_site.findData('北京')
+        )
+        self.assertEqual(host.spin_cmp_atmo_altitude.value(), 44.0)
+        host.spin_cmp_atmo_altitude.setValue(0.0)
+        host.combo_cmp_atmo_model.setCurrentIndex(
+            host.combo_cmp_atmo_model.findData('refractivity_at_target')
+        )
+        host.spin_cmp_atmo_target_altitude.setValue(1000.0)
+
+        self._run_two_stages(host)
+
+        summary = host.compare_last_metrics
+        atmosphere = summary['atmosphere_correction']
+        self.assertTrue(atmosphere['enabled'])
+        self.assertEqual(atmosphere['site_altitude_m'], 0.0)
+        self.assertEqual(atmosphere['target_altitude_m'], 1000.0)
+        self.assertAlmostEqual(atmosphere['n_site'], 318.82, places=2)
+        self.assertLess(
+            abs(summary['metrics']['distance']['mean_error']), 0.05
+        )
+        self.assertIn('atmosphere_delay_distance', host.compare_last_result)
+        self.assertIsNotNone(host.compare_last_result)
+        self.assertIn('atmosphere', host.compare_figures)
+        self.assertTrue(
+            host.compare_figures['atmosphere'].axes
+            and host.compare_figures['atmosphere'].axes[0].lines
+        )
+        tables = host._build_compare_export_tables()
+        final_table = tables['01_真值复核结果.csv']
+        radar_table = tables['03_雷达测量数据.csv']
+        self.assertIn('大气时延修正量(atmosphere_delay_distance_m)', final_table.columns)
+        self.assertIn(
+            '雷达距离大气修正后(radar_distance_atmosphere_corrected)',
+            radar_table.columns,
+        )
+
+        # Changing a site preset updates altitude/model info and invalidates
+        # both coarse and fine results because atmosphere is applied pre-align.
+        host.combo_cmp_atmo_site.setCurrentIndex(
+            host.combo_cmp_atmo_site.findData('拉萨')
+        )
+        self.assertEqual(host.spin_cmp_atmo_altitude.value(), 3650.0)
+        self.assertIn('N≈', host.lbl_cmp_atmo_info.text())
+        self.assertIsNone(host.compare_last_result)
+        self.assertIsNone(host.compare_coarse_mapping)
+        host.close()
+
 
 class MetricColumnMatchingTests(unittest.TestCase):
     def test_angle_columns_do_not_match_angular_velocity(self):
@@ -904,6 +1235,15 @@ class MetricColumnMatchingTests(unittest.TestCase):
         self.assertEqual(find_metric_column(columns, 'speed'), '目标速度')
         self.assertEqual(find_metric_column(columns, 'azimuth'), '目标方位角')
         self.assertEqual(find_metric_column(columns, 'elevation'), '目标俯仰角')
+
+    def test_local_ranging_column_is_recognised_as_radar_distance(self):
+        self.assertEqual(
+            find_metric_column(['本地测距'], 'distance'), '本地测距'
+        )
+        self.assertEqual(
+            find_metric_column(['时间', '本地距离', '目标速度'], 'distance'),
+            '本地距离',
+        )
 
 
 if __name__ == '__main__':

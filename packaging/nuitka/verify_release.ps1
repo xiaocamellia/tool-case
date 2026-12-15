@@ -97,28 +97,41 @@ try {
     try {
         $env:APPDATA = $DataRoot
         $env:QT_QPA_PLATFORM = "offscreen"
-        $process = Start-Process `
-            -FilePath (Join-Path $AppRoot "PortableRadarToolbox.exe") `
-            -ArgumentList "--smoke-test" `
-            -WorkingDirectory $AppRoot `
-            -RedirectStandardOutput $StandardOutput `
-            -RedirectStandardError $StandardError `
-            -NoNewWindow `
-            -Wait `
-            -PassThru
+        # 用 Python 启动冻结程序，避免 PowerShell 5.1 的 Start-Process 在
+        # 环境变量存在大小写重复项（如 NO_PROXY / no_proxy）时抛
+        # “字典中的关键字已添加”错误；Python 会按 Windows 语义归一化环境块。
+        $SmokeRunner = Join-Path $TempRoot "run_smoke.py"
+        @'
+import subprocess
+import sys
+
+exe, cwd, out_path, err_path = sys.argv[1:5]
+with open(out_path, "wb") as out, open(err_path, "wb") as err:
+    result = subprocess.run(
+        [exe, "--smoke-test"],
+        cwd=cwd,
+        stdout=out,
+        stderr=err,
+    )
+sys.exit(result.returncode)
+'@ | Set-Content -LiteralPath $SmokeRunner -Encoding Ascii
+        & $Python $SmokeRunner `
+            (Join-Path $AppRoot "PortableRadarToolbox.exe") `
+            $AppRoot $StandardOutput $StandardError
+        $smokeExitCode = $LASTEXITCODE
     }
     finally {
         $env:APPDATA = $savedAppData
         $env:QT_QPA_PLATFORM = $savedPlatform
     }
 
-    if ($process.ExitCode -ne 0) {
+    if ($smokeExitCode -ne 0) {
         $stderr = if (Test-Path -LiteralPath $StandardError) {
             Get-Content -LiteralPath $StandardError -Raw
         } else {
             ""
         }
-        throw "Packaged smoke test failed with exit code $($process.ExitCode): $stderr"
+        throw "Packaged smoke test failed with exit code $($smokeExitCode): $stderr"
     }
 }
 finally {

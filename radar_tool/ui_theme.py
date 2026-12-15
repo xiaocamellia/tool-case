@@ -63,33 +63,33 @@ FONT_MONO = ['Cascadia Mono', 'Consolas', 'JetBrains Mono', 'DejaVu Sans Mono']
 TOKENS_LIGHT = {
     # ---- 中性灰阶（冷灰 blue-cast，正文对比度 ≥4.5:1）----
     'n0': '#FFFFFF',
-    'n100': '#F5F7FA',
-    'n200': '#E7ECF2',
-    'n300': '#D2DAE3',
-    'n400': '#AEB9C6',
-    'n500': '#646E7C',
-    'n600': '#525D6A',
-    'n700': '#47525F',
-    'n800': '#2C353F',
-    'n900': '#111820',
-    # ---- 表面与层次（去色后 L* 阶梯：inset 95 → 页面 96.9 → 卡片 100）----
-    'sApp': '#F5F7FA',      # L0 窗口底（L*96.9）
-    'sPanel': '#FFFFFF',    # L1 卡片底（L*100）
-    'sFloat': '#FFFFFF',    # L2 浮层底：靠阴影+描边与卡片区分，不压重底色
-    'sInset': '#EDF1F6',    # L-1 内嵌凹陷（表格区/结果区/图区/只读文本，比页面暗）
-    'sHover': '#ECF2F6',    # 悬停底（向主色相 H205 靠拢，避免纯灰阶发灰）
-    'sSel': '#E4EEF6',      # 选中底（唯一强调色的淡色阶）
-    'bgDisabled': '#F5F7FA',
-    'textDisabled': '#AEB9C6',
-    'tipBg': '#2C353F',        # Tooltip 反色底（暗色下反转为浅底）
+    'n100': '#F4F6FA',
+    'n200': '#E2E8F0',
+    'n300': '#CBD5E1',
+    'n400': '#94A3B8',
+    'n500': '#64748B',
+    'n600': '#475569',
+    'n700': '#334155',
+    'n800': '#1E293B',
+    'n900': '#0F172A',
+    # ---- 表面与层次（去色后 L* 阶梯：canvas 95.8 → inset 97.2 → 卡片 100）----
+    'sApp': '#F1F4F8',      # L0 窗口底（与白卡片形成清晰层级对比）
+    'sPanel': '#FFFFFF',    # L1 卡片底
+    'sFloat': '#FFFFFF',    # L2 浮层底：靠阴影+描边与卡片区分
+    'sInset': '#F5F7FA',    # L-1 内嵌凹陷（表格表头/结果区/图区/只读文本）
+    'sHover': '#EEF4F9',    # 悬停底（向主色相靠拢）
+    'sSel': '#E2EFF8',      # 选中底（唯一强调色的淡色阶）
+    'bgDisabled': '#F4F6FA',
+    'textDisabled': '#94A3B8',
+    'tipBg': '#1E293B',        # Tooltip 反色底
     'tipText': '#FFFFFF',
     # ---- 语义色（只表状态，不用于普通按钮填充）----
-    'primary': '#2F6A8C',           # 全项目唯一强调色（H202 S50 L37）
-    'primaryHv': '#296089',         # hover：色相 +4°、饱和 +4、明度 -2（白字 6.71:1）
-    'primaryActive': '#24546F',
-    'primaryBg': '#EAF2F7',
-    'primaryBorder': '#BFD5E2',
-    'primaryText': '#1F4A62',
+    'primary': '#2F6A8C',           # 全项目唯一强调色
+    'primaryHv': '#265A78',         # hover
+    'primaryActive': '#1E4A64',
+    'primaryBg': '#EBF3F8',
+    'primaryBorder': '#B6D0E0',
+    'primaryText': '#1E4A64',
     'success': '#1F7A57',
     'successBg': '#EAF3EE',
     'successBorder': '#A8CDBC',
@@ -108,8 +108,8 @@ TOKENS_LIGHT = {
     'infoBorder': '#B9CCDF',
     'infoText': '#244C6D',
     # ---- 描边 / 焦点环 / 透明度（rgba 语言）----
-    'borderCtl': '#7F8C9C',    # 可交互控件描边（页面底 3.19:1，WCAG 1.4.11）
-    'borderHover': '#64717F',  # 控件 hover 描边
+    'borderCtl': '#B8C4D4',    # 柔和控件描边，消除生硬黑框感
+    'borderHover': '#8FA0B5',  # 控件 hover 描边
     'ringFocus': 'rgba(47, 106, 140, 0.14)',     # 键盘焦点环 3px 光环
     'shadowFloat': 'rgba(17, 24, 32, 0.08)',     # 浮层阴影 0 4px 16px
     'overlayMask': 'rgba(17, 24, 32, 0.45)',     # 模态遮罩
@@ -141,12 +141,12 @@ TOKENS_LIGHT = {
     'sp8': '24px',
     'sp9': '32px',
     'sp10': '40px',
-    'r1': '2px',
-    'r2': '4px',
-    'r3': '6px',
-    'rCard': '4px',
-    'rBtn': '4px',
-    'rDlg': '6px',
+    'r1': '4px',
+    'r2': '6px',
+    'r3': '8px',
+    'rCard': '8px',
+    'rBtn': '6px',
+    'rDlg': '8px',
     'bw': '1px',
     'bw2': '2px',
     'bw3': '3px',
@@ -158,11 +158,11 @@ TOKENS_LIGHT = {
     'hSm': '28px',
     'hMd': '32px',
     'hLg': '36px',
-    'hSearch': '44px',
+    'hSearch': '40px',
     'hPageHeader': '44px',
     'hTableHeader': '30px',
     'hKpi': '76px',
-    'hStatus': '26px',
+    'hStatus': '28px',
     'hTab': '36px',
 }
 
@@ -345,14 +345,14 @@ QSpinBox, QDoubleSpinBox { padding-right: 18px; }
 QSpinBox::up-button, QDoubleSpinBox::up-button {
     subcontrol-origin: border;
     subcontrol-position: top right;
-    width: 16px; height: 13px;
+    width: 18px; height: 13px;
     border: none; border-left: 1px solid $line; background: transparent;
     border-top-right-radius: $r;
 }
 QSpinBox::down-button, QDoubleSpinBox::down-button {
     subcontrol-origin: border;
     subcontrol-position: bottom right;
-    width: 16px; height: 13px;
+    width: 18px; height: 13px;
     border: none; border-left: 1px solid $line; background: transparent;
     border-bottom-right-radius: $r;
 }
@@ -416,8 +416,8 @@ SPACING_PX = {
 }
 
 SIZES_PX = {
-    'hSm': 28, 'hMd': 32, 'hLg': 36, 'hSearch': 44, 'hPageHeader': 44,
-    'hKpi': 76, 'hStatus': 26, 'hTab': 36,
+    'hSm': 28, 'hMd': 32, 'hLg': 36, 'hSearch': 40, 'hPageHeader': 44,
+    'hKpi': 76, 'hStatus': 28, 'hTab': 36,
     'rowForm': 32, 'rowTable': 26, 'rowHead': 30,
     'iconSm': 14, 'iconMd': 16, 'navW': 216, 'navWCollapsed': 64,
     # ---- 布局重构新增（布局基元唯一取值来源，见 radar_tool/ui_layout.py）----
@@ -439,7 +439,7 @@ SIZES_PX = {
     'formMaxW': 560,        # 表单容器最大宽
     'viewListW': 168,       # 多视图切换的左侧列表宽
     'emptyStateH': 120,     # 空态卡高度
-    'homeCardH': 100,       # 首页工具卡高度
+    'homeCardH': 106,       # 首页工具卡高度
     'recentChipH': 60,      # 首页最近使用条高度
     'toolCardDescH': 140,   # 首页工具卡描述区高度
 }
@@ -467,7 +467,7 @@ QLabel:disabled { color: $n400; }
 QTabWidget::pane {
     border: none;
     border-top: 1px solid $n200;
-    background: $sPanel;
+    background: transparent;
 }
 QTabWidget::tab-bar { background: transparent; }
 QTabBar { background: transparent; }
@@ -476,8 +476,11 @@ QTabBar::tab {
     color: $n600;
     border: none;
     border-bottom: 2px solid transparent;
+    border-top-left-radius: $r1;
+    border-top-right-radius: $r1;
     padding: 0 $sp6;
-    min-height: $hTableHeader;
+    margin-right: $sp1;
+    min-height: $hLg;
     }
 QTabBar::tab:hover { color: $n800; background: $sHover; }
 QTabBar::tab:selected {
@@ -518,9 +521,9 @@ QFrame#footerSep { background: $n200; border: none; }
 QGroupBox {
     background: $sPanel;
     border: 1px solid $n200;
-    border-radius: $r2;
-    margin-top: $sp6;            /* 标题带 ≥16px，标题不再压到首行控件 */
-    padding: $sp4 $sp6 $sp5 $sp6;
+    border-radius: $rCard;
+    margin-top: $sp5;
+    padding: $sp6 $sp6 $sp5 $sp6;
     }
 QGroupBox::title {
     subcontrol-origin: margin;
@@ -529,20 +532,24 @@ QGroupBox::title {
     padding: 0 $sp3;
     background: $sPanel;
     color: $n800;
-        }
+    }
 QGroupBox:disabled { color: $n500; }
 
-/* dense 变体：配置栏/左栏的小组框。标题带 16→12、内距收窄一半，
-   一页 5 个组框比标准变体省出约 60px 纵向空间。
-   只加不改：标准 QGroupBox 继续服务页面级大组框。 */
+/* dense 变体：配置栏/左栏的小组框。标题带收紧但保留呼吸感。 */
 QGroupBox[dense="true"] {
-    margin-top: $sp5;
-    padding: $sp2 $sp4 $sp4 $sp4;
+    margin-top: $sp4;
+    padding: $sp4 $sp5 $sp4 $sp5;
     }
 QGroupBox[dense="true"]::title {
-    left: $sp2;
+    left: $sp4;
     padding: 0 $sp2;
-        }
+    }
+
+QFrame#toolbarCard {
+    background: $sPanel;
+    border: 1px solid $n200;
+    border-radius: $rCard;
+}
 
 /* ---------- §4.7 按钮四变体（五态：default/hover/active/focus/disabled）---- */
 QPushButton {
@@ -588,9 +595,9 @@ QPushButton[variant="ghost"]:hover { background: $sHover; border-color: $n200; }
 QPushButton[variant="ghost"]:pressed { background: $sSel; }
 QPushButton[variant="ghost"]:focus { border-color: $primaryBorder; }
 QPushButton[variant="danger"] {
-    background: $sPanel; border: 1px solid $danger; color: $dangerText
+    background: $sPanel; border: 1px solid $dangerBorder; color: $dangerText
 }
-QPushButton[variant="danger"]:hover { background: $dangerBg; }
+QPushButton[variant="danger"]:hover { background: $dangerBg; border-color: $danger; }
 QPushButton[variant="danger"]:pressed { background: $dangerBg; border-color: $danger; }
 QPushButton[variant="danger"]:focus { border-color: $danger; }
 QPushButton[variant="warning"] {
@@ -614,15 +621,15 @@ QToolButton {
 QToolButton:hover { background: $sHover; border-color: $n200; }
 QToolButton:pressed { background: $sSel; }
 
-/* ---------- §4.9 输入控件（五态；内距 token：横 12） ---------- */
+/* ---------- §4.9 输入控件（五态；内距 token） ---------- */
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateTimeEdit {
     min-height: $hSm;
-    padding: 0 $sp5;
+    padding: 0 $sp4;
     background: $sPanel;
     color: $n800;
     border: 1px solid $borderCtl;
     border-radius: $r1;
-        selection-background-color: $sSel;
+    selection-background-color: $sSel;
     selection-color: $n900;
 }
 QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {
@@ -636,6 +643,14 @@ QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabl
 }
 QLineEdit[state="error"] { border-color: $danger; }
 QLineEdit[readOnly="true"] { background: $sInset; color: $n600; }
+QLineEdit QToolButton {
+    background: transparent;
+    border: none;
+    padding: 0;
+    margin: 0;
+    min-width: 16px;
+    min-height: 16px;
+}
 QComboBox::drop-down {
     subcontrol-origin: padding;
     subcontrol-position: center right;
@@ -783,7 +798,7 @@ QSplitter::handle:focus { background: $primaryBorder; }
 
 /* ---------- §4.11 状态栏 ---------- */
 QStatusBar {
-    background: $n100;
+    background: $sPanel;
     border-top: 1px solid $n200;
     min-height: $hStatus;
 }
@@ -986,14 +1001,14 @@ QFrame#stepCard {
     margin: $sp1;
 }
 QLabel#summaryTile {
-    background: $sInset;
+    background: $sPanel;
     border: 1px solid $n200;
     border-radius: $r2;
-    padding: $sp2;
+    padding: $sp4 $sp3;
     color: $n800;
 }
-/* 统计卡四态（评审 P1-2）：等待灰 / 处理中蓝 / 成功绿 / 失败红 */
-QLabel#summaryTile[tone="idle"]    { background: $sInset;   color: $n600; border-color: $n200; }
+/* 统计卡四态（评审 P1-2）：等待白卡 / 处理中蓝 / 成功绿 / 失败红 */
+QLabel#summaryTile[tone="idle"]    { background: $sPanel;    color: $n700; border-color: $n200; }
 QLabel#summaryTile[tone="running"] { background: $primaryBg; color: $primaryText; border-color: $primaryBorder; }
 QLabel#summaryTile[tone="success"] { background: $successBg; color: $successText; border-color: $successBorder; }
 QLabel#summaryTile[tone="danger"]  { background: $dangerBg;  color: $dangerText;  border-color: $dangerBorder; }
@@ -1021,16 +1036,36 @@ QFrame#homeTopBar {
     background: $sPanel;
     border-bottom: 1px solid $n200;
 }
+QFrame#homeHero {
+    background: $sPanel;
+    border: 1px solid $n200;
+    border-radius: $rCard;
+}
+QLabel#homeTitle {
+    color: $n900;
+    background: transparent;
+}
+QLabel#homeSubtitle {
+    color: $n600;
+    background: transparent;
+}
+QLabel#homeBadge {
+    background: $primaryBg;
+    color: $primaryText;
+    border: 1px solid $primaryBorder;
+    border-radius: $r1;
+    padding: $sp1 $sp4;
+}
 QLineEdit#homeSearch {
     min-height: $hSearch;
-    padding: 0 $sp10;
-    background: $sPanel;
-    border: 1px solid $borderCtl;
-    border-radius: $rBtn;
+    padding: 0 $sp5;
+    background: $n100;
+    border: 1px solid $n200;
+    border-radius: $r3;
     color: $n800;
 }
-QLineEdit#homeSearch:hover { border-color: $borderHover; }
-QLineEdit#homeSearch:focus { border-color: $primary; }
+QLineEdit#homeSearch:hover { border-color: $borderHover; background: $sPanel; }
+QLineEdit#homeSearch:focus { border-color: $primary; background: $sPanel; }
 QLineEdit#homeSearch:disabled { background: $bgDisabled; border-color: $n200; color: $textDisabled; }
 
 QFrame#homeNav {
@@ -1056,29 +1091,31 @@ QListWidget#categoryList {
     }
 QListWidget#categoryList::item {
     min-height: $hLg;
-    margin: $sp1 $sp5;
-    padding: 0 $sp4;
+    margin: $sp1 $sp4;
+    padding: 0 $sp5;
     border: none;
+    border-left: 3px solid transparent;
     border-radius: $rBtn;
     color: $n700;
     background: transparent;
 }
-QListWidget#categoryList::item:hover { background: $sHover; color: $n800; }
-/* 分类选中：淡背景（2px 强调条二选一，本项目选淡背景） */
+QListWidget#categoryList::item:hover { background: $sHover; color: $n900; }
 QListWidget#categoryList::item:selected {
-    background: $sSel;
+    background: $primaryBg;
+    border-left: 3px solid $primary;
     color: $primaryText;
     }
 QListWidget#categoryList::item:selected:disabled { color: $n500; }
-/* 折叠态（64px 轨）：收紧内距、字号降到 12px，保证双字短标完整可见 */
+/* 折叠态（64px 轨）：收紧内距，保证双字短标完整可见 */
 QListWidget#categoryList[collapsed="true"]::item {
     margin: $sp1 $sp2;
     padding: 0 $sp1;
-        text-align: center;
+    border-left: none;
+    text-align: center;
 }
 QLabel#navGlyph {
     color: $n600;
-            background: transparent;
+    background: transparent;
 }
 
 /* 卡片 hover 浮层内的收藏 / 更多（QToolButton） */
@@ -1104,8 +1141,8 @@ QToolButton#cardIconButton:disabled { color: $n400; background: transparent; }
 QToolButton#cardIconButton::menu-indicator { width: 0; height: 0; image: none; }
 
 QPushButton#recentChip {
-    min-height: $hLg;
-    padding: 0 $sp6;
+    min-height: $hMd;
+    padding: 0 $sp5;
     background: $sPanel;
     border: 1px solid $n200;
     border-radius: $rBtn;
@@ -1113,8 +1150,8 @@ QPushButton#recentChip {
     }
 QPushButton#recentChip:hover {
     border-color: $primaryBorder;
-    background: $sPanel;
-    color: $n800;
+    background: $primaryBg;
+    color: $primaryText;
 }
 QPushButton#recentChip:pressed { border-color: $primary; background: $sSel; }
 QPushButton#recentChip:focus { border-color: $primary; }
@@ -1124,28 +1161,32 @@ QFrame#toolCard {
     border: 1px solid $n200;
     border-radius: $rCard;
 }
-/* 卡片 hover：一级反馈，只换边框/底色台阶，不改尺寸、不加投影 */
+/* 卡片 hover：一级反馈，换边框与淡底台阶 */
 QFrame#toolCard:hover {
     border-color: $primaryBorder;
-    background: $sHover;   /* 评审 P1-2：仅换边框反馈太弱，补浅底台阶 */
+    background: $sHover;
 }
 QFrame#toolCard[pressed="true"] {
     border-color: $primary;
-    background: $sHover;
+    background: $sSel;
 }
 QFrame#toolCard:focus {
     border-color: $primary;
 }
 QLabel#toolCardName {
-    color: $n800;
-            background: transparent;
+    color: $n900;
+    background: transparent;
 }
 QLabel#toolCardDesc {
     color: $n600;
-        background: transparent;
+    background: transparent;
+}
+QLabel#toolCardMeta {
+    color: $n500;
+    background: transparent;
 }
 QFrame#toolCardActions {
-    background: $sPanel;
+    background: transparent;
     border: none;
     border-radius: $r1;
 }
@@ -1157,17 +1198,17 @@ QFrame#workspaceBar {
 }
 QLabel#workspaceTitle {
     color: $n900;
-            background: transparent;
+    background: transparent;
 }
 QPushButton#backHomeBtn {
-    background: transparent;
-    border: 1px solid transparent;
+    background: $n100;
+    border: 1px solid $n200;
     border-radius: $rBtn;
-    color: $primaryText;
+    color: $n700;
     min-height: $hMd;
     padding: 0 $sp5;
     }
-QPushButton#backHomeBtn:hover { background: $sHover; border-color: $n200; }
+QPushButton#backHomeBtn:hover { background: $sHover; border-color: $primaryBorder; color: $primaryText; }
 QPushButton#backHomeBtn:pressed { background: $sSel; }
 QPushButton#backHomeBtn:focus { border-color: $primaryBorder; }
 """
@@ -1211,12 +1252,16 @@ _ROLE_FONTS = {
     'formulaLabel': ('fs12', True, False),
     'statusBadge': ('fs13', False, True),
     'tipBar': ('fs12', False, False),
+    'homeTitle': ('fs20', False, True),
+    'homeSubtitle': ('fs13', False, False),
+    'homeBadge': ('fs12', False, False),
     'homeSearch': ('fs14', False, False),
     'navCollapse': ('fs12', False, False),
     'categoryList': ('fs13', False, False),
     'navGlyph': ('fs14', False, False),
-    'toolCardName': ('fs14', False, False),
+    'toolCardName': ('fs14', False, True),
     'toolCardDesc': ('fs12', False, False),
+    'toolCardMeta': ('fs11', False, False),
     'workspaceTitle': ('fs16', False, True),
     'statusText': ('fs12', False, False),
     'statusTask': ('fs12', False, False),
@@ -1448,6 +1493,18 @@ class _VisualEffectsFilter(QObject):
 _VISUAL_EFFECTS = None
 
 
+def _active_visual_effects():
+    """返回仍存活的 _VisualEffectsFilter；若底层 QApplication 已销毁则清空引用。"""
+    global _VISUAL_EFFECTS
+    if _VISUAL_EFFECTS is None:
+        return None
+    try:
+        _VISUAL_EFFECTS.objectName()
+    except RuntimeError:
+        _VISUAL_EFFECTS = None
+    return _VISUAL_EFFECTS
+
+
 def install_visual_effects(app=None, theme='light'):
     """初始化键盘焦点环效果器（幂等；随主题换色）。
 
@@ -1462,20 +1519,26 @@ def install_visual_effects(app=None, theme='light'):
     app = app or QApplication.instance()
     if app is None or os.environ.get('DSH_DISABLE_VISUAL_FX') == '1':
         return None
-    if _VISUAL_EFFECTS is None:
-        _VISUAL_EFFECTS = _VisualEffectsFilter(app)
-    _VISUAL_EFFECTS.tokens = get_tokens(theme)
-    return _VISUAL_EFFECTS
+    fx = _active_visual_effects()
+    if fx is None:
+        fx = _VisualEffectsFilter(app)
+        _VISUAL_EFFECTS = fx
+    fx.tokens = get_tokens(theme)
+    return fx
 
 
 def hook_focus_ring(widget):
     """给可画焦点环的控件按件挂过滤器（幂等；无害于其它控件）。"""
-    if (_VISUAL_EFFECTS is None or widget is None
+    fx = _active_visual_effects()
+    if (fx is None or widget is None
             or not isinstance(widget, _VisualEffectsFilter._RING_WIDGETS)
             or widget.property('_fxHooked')):
         return
-    widget.installEventFilter(_VISUAL_EFFECTS)
-    widget.setProperty('_fxHooked', True)
+    try:
+        widget.installEventFilter(fx)
+        widget.setProperty('_fxHooked', True)
+    except RuntimeError:
+        pass
 
 
 # ==========================================================================
@@ -1636,6 +1699,12 @@ def _icon_config(p):
         p.drawEllipse(QPointF(kx, y), 1.5, 1.5)
 
 
+def _icon_marker(p):
+    p.drawEllipse(QPointF(8, 6), 3.1, 3.1)
+    p.drawLine(QPointF(8, 9.1), QPointF(8, 13.4))
+    p.drawLine(QPointF(5.4, 6), QPointF(10.6, 6))
+
+
 def _icon_filter(p):
     path = QPainterPath()
     path.moveTo(3, 3.4)
@@ -1695,6 +1764,7 @@ _ICON_DRAWERS = {
     'zoom': _icon_zoom,
     'config': _icon_config,
     'settings': _icon_config,
+    'marker': _icon_marker,
     'filter': _icon_filter,
     'edit': _icon_edit,
     'clock': _icon_clock,

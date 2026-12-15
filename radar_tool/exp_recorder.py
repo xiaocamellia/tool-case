@@ -225,8 +225,10 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         self.setLayout(layout)
 
         # ===== 顶部工具栏 =====
-        toolbar_layout = QVBoxLayout()
-        toolbar_layout.setContentsMargins(0, 0, 0, 0)
+        toolbar_card = QFrame()
+        toolbar_card.setObjectName('toolbarCard')
+        toolbar_layout = QVBoxLayout(toolbar_card)
+        toolbar_layout.setContentsMargins(12, 8, 12, 8)
         toolbar_layout.setSpacing(SPACING_PX['sp2'])
         top_layout = QHBoxLayout()
         top_layout.setContentsMargins(0, 0, 0, 0)
@@ -331,18 +333,23 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
 
         toolbar_layout.addLayout(toolbar_row)
         toolbar_layout.addLayout(status_row)
-        layout.addLayout(toolbar_layout)
+        layout.addWidget(toolbar_card)
 
         # ===== 主分割器 =====
         splitter = QSplitter(Qt.Horizontal)
 
         # ---- 左侧项目树 ----
-        left_widget = QWidget()
+        left_widget = QFrame()
+        left_widget.setObjectName('card')
         left_layout = QVBoxLayout(left_widget)
-        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setContentsMargins(12, 12, 12, 12)
+        left_layout.setSpacing(8)
 
-        left_layout.addWidget(QLabel('项目结构'))
+        tree_title = QLabel('项目结构')
+        tree_title.setObjectName('textStrong')
+        left_layout.addWidget(tree_title)
         self.tree_projects = QListWidget()
+        self.tree_projects.setFrameShape(QFrame.NoFrame)
         self.tree_projects.setMinimumWidth(200)
         self.tree_projects.currentItemChanged.connect(self._on_tree_selection)
         self.tree_projects.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -359,9 +366,10 @@ class ExpRecorderPanel(WordExportMixin, QWidget):
         splitter.addWidget(left_widget)
 
         # ---- 右侧编辑区 ----
-        right_widget = QWidget()
+        right_widget = QFrame()
+        right_widget.setObjectName('card')
         right_layout = QVBoxLayout(right_widget)
-        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setContentsMargins(12, 12, 12, 12)
 
         # 页面切换
         self.stacked = QTabWidget()

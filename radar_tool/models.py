@@ -19,6 +19,9 @@ class DatasetRecord:
     original_df: pd.DataFrame
     start: int = 0
     end: int = 0
+    # 版本化工作流（旧项目并入）：一个数据文件对应一棵不可变版本树。
+    version_store: object = None
+    current_version_id: str = ''
 
     @property
     def row_count(self):
@@ -41,6 +44,11 @@ class DatasetRecord:
             end = min(len(self.df), max(start + 1, int(self.end)))
         return start, end
 
+    @property
+    def version_count(self):
+        store = self.version_store
+        return len(store) if store is not None else 0
+
 
 @dataclass
 class PlotDataItem:
@@ -58,6 +66,8 @@ class PlotDataItem:
     color_idx: int = 0
     label: str = ''
     chart_id: int = 0
+    # 旧项目式不可变版本引用；为空时回退到数据集的视图切片（兼容旧数据流）
+    version_id: str = ''
 
     @property
     def color(self) -> str:
@@ -69,7 +79,22 @@ class PlotDataItem:
 
     def get_data(self, datasets):
         dataset = datasets.get(self.dataset_id)
-        if dataset is None or dataset.df is None or self.col_name not in dataset.df.columns:
+        if dataset is None:
+            return None
+
+        store = getattr(dataset, 'version_store', None)
+        if self.version_id and store is not None:
+            try:
+                version = store.get(self.version_id)
+            except Exception:
+                return None
+            if self.col_name not in version.df.columns:
+                return None
+            return pd.to_numeric(
+                version.df[self.col_name], errors='coerce'
+            ).to_numpy()
+
+        if dataset.df is None or self.col_name not in dataset.df.columns:
             return None
 
         data = pd.to_numeric(dataset.df[self.col_name], errors='coerce').to_numpy()
@@ -97,3 +122,9 @@ class PlotViewRecord:
     sharey: bool = False
     # 曲线如何铺到子图：'auto' 轮转分配 / 'all' 全部画在第一格
     subplot_mode: str = 'auto'
+    # 出图样式档：compact（紧凑）/ ui（界面）/ paper（论文）
+    style: str = 'compact'
+    # 外置图窗（2026-12-14）：绘图不再嵌入面板。
+    figure: object = None
+    window: object = None
+    stats_text: str = '(无数据)'

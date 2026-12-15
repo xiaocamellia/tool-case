@@ -130,7 +130,7 @@ class SimulationPlotMixin:
         ax.set_ylabel("功率 (dB)")
         ax.set_title("DOA估计空间谱")
         ax.grid(True, linestyle="--", alpha=0.3)
-        ax.legend()
+        ax.legend(loc="upper right")
 
         fig.tight_layout()
         self.spectrum_canvas.draw()
@@ -157,7 +157,7 @@ class SimulationPlotMixin:
             ax1.set_ylabel("概率密度")
             ax1.set_title("方位角误差分布")
             ax1.grid(True, linestyle="--", alpha=0.3)
-            ax1.legend()
+            ax1.legend(loc="upper right")
 
             ax2 = fig.add_subplot(222)
             ax2.scatter(range(len(errors)), errors, s=8, alpha=0.5, color=CHART_COLORS[4])
@@ -176,7 +176,7 @@ class SimulationPlotMixin:
             ax3.set_ylabel("概率密度")
             ax3.set_title("俯仰角误差分布")
             ax3.grid(True, linestyle="--", alpha=0.3)
-            ax3.legend()
+            ax3.legend(loc="upper right")
 
             ax4 = fig.add_subplot(224)
             ax4.scatter(range(len(errors_phi)), errors_phi, s=8, alpha=0.5, color=CHART_COLORS[1])
@@ -196,7 +196,7 @@ class SimulationPlotMixin:
             ax1.set_ylabel("概率密度")
             ax1.set_title("误差分布直方图")
             ax1.grid(True, linestyle="--", alpha=0.3)
-            ax1.legend()
+            ax1.legend(loc="upper right")
 
             ax2 = fig.add_subplot(122)
             ax2.scatter(range(len(errors)), errors, s=8, alpha=0.5, color=CHART_COLORS[4])
@@ -241,7 +241,7 @@ class SimulationPlotMixin:
         ax.set_xlabel("方位角 (°)")
         ax.set_ylabel("俯仰角 (°)")
         ax.set_title("二维DOA估计空间谱")
-        ax.legend()
+        ax.legend(loc="upper right")
 
         fig.tight_layout()
         self.spectrum_canvas.draw()

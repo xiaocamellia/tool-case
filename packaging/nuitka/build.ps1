@@ -336,6 +336,13 @@ try {
         "--nofollow-import-to=*.tests",
         "--include-package=radar_tool",
         "--include-package-data=matplotlib",
+        # Matplotlib 的导出后端是 savefig 时按格式动态 import 的；只启用
+        # pyqt5 插件默认带 qtagg，会把 PDF/SVG/PS 后端漏掉，导致打包版
+        # 保存 PNG+PDF / SVG / TIFF 时报 ModuleNotFoundError。
+        "--include-module=matplotlib.backends.backend_agg",
+        "--include-module=matplotlib.backends.backend_pdf",
+        "--include-module=matplotlib.backends.backend_svg",
+        "--include-module=matplotlib.backends.backend_ps",
         "--include-package=openpyxl",
         "--include-package-data=openpyxl",
         "--include-package=docx",
