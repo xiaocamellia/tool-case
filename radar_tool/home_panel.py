@@ -25,7 +25,8 @@ from PyQt5.QtWidgets import (
 
 from .settings_store import settings
 from .ui_theme import (
-    SIZES_PX, SPACING_PX, TOKENS, apply_font_roles, make_line_icon, qcolor,
+    SIZES_PX, SPACING_PX, TOKENS, RadarEmblem, apply_font_roles,
+    make_line_icon, qcolor,
     repolish, set_prop, screen_device_pixel_ratio, set_button_icon,
     set_text_tone,
 )
@@ -371,6 +372,7 @@ class ToolCard(QFrame):
         desc_label = ElidedLabel(2)
         desc_label.setObjectName('toolCardDesc')
         desc_label.set_elided_text(desc)
+        desc_label.setToolTip(desc)
         layout.addWidget(desc_label, 1)
 
         spec = TOOL_SPECS.get(spec_key)
@@ -384,7 +386,7 @@ class ToolCard(QFrame):
         meta_row.addWidget(cat_label)
         meta_row.addStretch(1)
         enter_label = QLabel('打开 →')
-        enter_label.setObjectName('toolCardMeta')
+        enter_label.setObjectName('toolCardOpen')
         meta_row.addWidget(enter_label)
         layout.addLayout(meta_row)
 
@@ -563,6 +565,26 @@ class HomePanel(QWidget):
         self._build_ui()
 
     # ---- UI 骨架 ----
+    def _make_section_header(self, title):
+        """区块标题行：主色强调条 + 标题 + 计数（计数空时只留标题）。"""
+        host = QWidget()
+        row = QHBoxLayout(host)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(SPACING_PX['sp4'])
+        accent = QFrame()
+        accent.setObjectName('sectionAccent')
+        accent.setFixedSize(3, 14)
+        row.addWidget(accent, 0, Qt.AlignVCenter)
+        label = QLabel(title)
+        label.setObjectName('sectionTitle')
+        row.addWidget(label, 0, Qt.AlignVCenter)
+        count = QLabel('')
+        count.setObjectName('textHint')
+        row.addWidget(count, 0, Qt.AlignVCenter)
+        row.addStretch(1)
+        apply_font_roles(host)
+        return host, label, count
+
     def _build_ui(self):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -638,6 +660,7 @@ class HomePanel(QWidget):
         title_row = QHBoxLayout()
         title_row.setContentsMargins(0, 0, 0, 0)
         title_row.setSpacing(10)
+        title_row.addWidget(RadarEmblem(36, chipped=True), 0, Qt.AlignVCenter)
         hero_title = QLabel('便携化雷达工具箱')
         hero_title.setObjectName('homeTitle')
         title_row.addWidget(hero_title)
@@ -669,9 +692,9 @@ class HomePanel(QWidget):
         self._content_layout.addSpacing(12)
 
         # 最近使用
-        self._recent_title = QLabel('最近使用')
-        self._recent_title.setObjectName('sectionTitle')
-        self._content_layout.addWidget(self._recent_title)
+        (self._recent_header, self._recent_title,
+         self._recent_count) = self._make_section_header('最近使用')
+        self._content_layout.addWidget(self._recent_header)
         recent_row = QHBoxLayout()
         recent_row.setContentsMargins(0, 8, 0, 0)
         recent_row.setSpacing(8)
@@ -689,9 +712,9 @@ class HomePanel(QWidget):
         self._content_layout.addSpacing(14)
 
         # 区块标题 + 卡片网格
-        self._grid_title = QLabel('全部工具')
-        self._grid_title.setObjectName('sectionTitle')
-        self._content_layout.addWidget(self._grid_title)
+        (self._grid_header, self._grid_title,
+         self._grid_count) = self._make_section_header('全部工具')
+        self._content_layout.addWidget(self._grid_header)
         self._content_layout.addSpacing(10)
 
         self._grid_host = QWidget()
@@ -703,22 +726,30 @@ class HomePanel(QWidget):
         # 空状态（搜索无结果）
         self._empty = QFrame()
         self._empty.setObjectName('emptyState')
-        self._empty.setFixedHeight(SIZES_PX['toolCardDescH'])
+        self._empty.setMinimumHeight(196)
         empty_layout = QVBoxLayout(self._empty)
         empty_layout.setContentsMargins(16, 16, 16, 16)
-        empty_layout.setSpacing(8)
-        empty_layout.setAlignment(Qt.AlignCenter)
+        empty_layout.setSpacing(10)
+        empty_layout.addStretch(1)
+        empty_layout.addWidget(RadarEmblem(52), 0, Qt.AlignHCenter)
         self._empty_title = QLabel()
         self._empty_title.setObjectName('emptyTitle')
         self._empty_title.setAlignment(Qt.AlignCenter)
         empty_layout.addWidget(self._empty_title)
+        self._empty_hint = QLabel('')
+        self._empty_hint.setObjectName('emptyHint')
+        self._empty_hint.setAlignment(Qt.AlignCenter)
+        self._empty_hint.setWordWrap(True)
+        empty_layout.addWidget(self._empty_hint)
         btn_clear = QPushButton('清除搜索')
         set_button_icon(btn_clear, 'clear')
         btn_clear.setFixedWidth(120)
         btn_clear.clicked.connect(self._clear_search)
         empty_layout.addWidget(btn_clear, 0, Qt.AlignHCenter)
+        empty_layout.addStretch(1)
         self._content_layout.addWidget(self._empty)
         self._empty.hide()
+        apply_font_roles(self._empty)
 
         self._content_layout.addStretch(1)
 
@@ -791,7 +822,8 @@ class HomePanel(QWidget):
         recents = [k for k in _load_keys(_RECENT_KEY)
                    if k in TOOL_SPECS and TOOL_SPECS[k][0] in self._available_names]
         if recents:
-            self._recent_title.show()
+            self._recent_header.show()
+            self._recent_count.setText(f'{len(recents[:_MAX_RECENT])} 项')
             self._recent_host.show()
             self._recent_hint.hide()
             for key in recents[:_MAX_RECENT]:
@@ -805,7 +837,8 @@ class HomePanel(QWidget):
                 self._recent_layout.addWidget(chip)
             self._recent_layout.addStretch(1)
         else:
-            self._recent_title.show()
+            self._recent_header.show()
+            self._recent_count.setText('')
             self._recent_host.hide()
             self._recent_hint.show()
 
@@ -849,24 +882,28 @@ class HomePanel(QWidget):
         searching = bool(self._query.strip())
         # 区块标题
         if searching:
-            self._grid_title.setText(f'搜索结果 · {len(rows)}')
-            self._recent_title.hide()
+            self._grid_title.setText('搜索结果')
+            self._grid_count.setText(f'{len(rows)} 项')
+            self._recent_header.hide()
             self._recent_host.hide()
             self._recent_hint.hide()
         else:
             label = next((c[1] for c in CATEGORIES if c[0] == self._category), '全部工具')
             self._grid_title.setText(label)
+            self._grid_count.setText(f'{len(rows)} 项')
             self._rebuild_recent()
 
         has_results = bool(rows)
         self._grid_host.setVisible(has_results)
-        self._grid_title.setVisible(has_results)
+        self._grid_header.setVisible(has_results)
         self._empty.setVisible(not has_results)
         if not has_results:
             if searching:
                 self._empty_title.setText(f'没有匹配「{self._query.strip()}」的工具')
+                self._empty_hint.setText('可尝试缩短关键词，或从左侧分类浏览全部工具')
             else:
                 self._empty_title.setText('该分类下暂无可用工具')
+                self._empty_hint.setText('请选择其他分类，或返回「全部工具」')
 
         if not has_results:
             self._columns = 0

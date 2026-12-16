@@ -159,9 +159,9 @@ def main():
     viz_panel.left_tabs.setCurrentIndex(viz_panel.TRUTH_TAB_INDEX)
     pump(40)
     shot(win2, 'workspace_compare_960.png')
-    sb = viz_panel.truth_panel.compare_left_scroll.verticalScrollBar()
-    print('compare@960 left width:', viz_panel.truth_panel.compare_splitter.sizes(),
-          '| scrollbar max:', sb.maximum())
+    controls = viz_panel.truth_panel.controls_page()
+    sb = controls.verticalScrollBar()
+    print('compare@960 controls scrollbar max:', sb.maximum())
 
     win2.open_tool('指标计算器')
     pump(40)

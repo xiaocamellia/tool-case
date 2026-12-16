@@ -33,6 +33,7 @@ from .data_loader import DataLoader
 from .errors import ValidationError, safe_exception_message
 from .logger import get_logger
 from .plotting import export_figure
+from .plotting import draw_empty_state_emblem
 from .ui_layout import (
     ResponsiveSplitMixin, bounded_scroll, flow_row, hug_list_height,
     limit_input_widths, make_chart_toolbar, sync_form_label_width,
@@ -128,7 +129,8 @@ def _empty_axes(fig, canvas, message='暂无结果 · 请先加载数据并分�
     ax.set_yticks([])
     for spine in ax.spines.values():
         spine.set_visible(False)
-    ax.text(0.5, 0.5, message, ha='center', va='center', transform=ax.transAxes,
+    draw_empty_state_emblem(ax)
+    ax.text(0.5, 0.36, message, ha='center', va='center', transform=ax.transAxes,
             color='#8592A2', fontsize=12)
     canvas.draw_idle()
 

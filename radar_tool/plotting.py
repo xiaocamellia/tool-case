@@ -12,8 +12,12 @@ from contextlib import contextmanager
 
 import numpy as np
 from matplotlib import rc_context
+from matplotlib.artist import Artist
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
+from matplotlib.patches import Circle
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+from matplotlib.transforms import IdentityTransform
 
 from .app_config import (
     PAPER_RC_PARAMS,
@@ -427,6 +431,71 @@ class MatplotlibCanvas(FigureCanvas):
         mark_empty(self)
 
 
+class _EmptyEmblemArtist(Artist):
+    """空态坐标轴中央的极简雷达同心圆徽记（屏幕像素坐标，随窗口缩放）。"""
+
+    _RING = '#D5DFEA'
+    _ACCENT = '#8FB0C8'
+
+    def __init__(self, ax, *, y_fraction=0.60, radius_fraction=0.11):
+        super().__init__()
+        self._ax = ax
+        self._y_fraction = float(y_fraction)
+        self._radius_fraction = float(radius_fraction)
+        self.set_zorder(0)
+
+    def draw(self, renderer):
+        if not self.get_visible():
+            return
+        bbox = self._ax.bbox
+        if bbox.width <= 0 or bbox.height <= 0:
+            return
+        cx = bbox.x0 + bbox.width * 0.5
+        cy = bbox.y0 + bbox.height * self._y_fraction
+        radius = min(bbox.width, bbox.height) * self._radius_fraction
+        figure = self.get_figure()
+        for factor, width in ((1.0, 1.0), (0.64, 1.0), (0.32, 1.0)):
+            ring = Circle(
+                (cx, cy), radius * factor,
+                transform=IdentityTransform(),
+                fill=False, edgecolor=self._RING, linewidth=width,
+                clip_on=False,
+            )
+            ring.set_figure(figure)
+            ring.draw(renderer)
+        import math
+        angle = math.radians(38.0)
+        sweep = Line2D(
+            [cx, cx + radius * math.cos(angle)],
+            [cy, cy + radius * math.sin(angle)],
+            transform=IdentityTransform(),
+            color=self._ACCENT, linewidth=1.5,
+            solid_capstyle='round', clip_on=False,
+        )
+        sweep.set_figure(figure)
+        sweep.draw(renderer)
+        dot_radius = max(1.6, min(bbox.width, bbox.height) * 0.008)
+        for dx, dy, dot_radius, color in (
+            (0.0, 0.0, dot_radius, self._ACCENT),
+            (-0.18 * radius, 0.18 * radius, dot_radius * 0.62, '#B9CDDC'),
+        ):
+            dot = Circle(
+                (cx + dx, cy + dy), dot_radius,
+                transform=IdentityTransform(),
+                fill=True, edgecolor='none', facecolor=color,
+                clip_on=False,
+            )
+            dot.set_figure(figure)
+            dot.draw(renderer)
+
+
+def draw_empty_state_emblem(ax, *, text_y=0.36):
+    """给空态坐标轴加雷达徽记并把提示文字下移（统一空态视觉语言）。"""
+    emblem = _EmptyEmblemArtist(ax)
+    ax.add_artist(emblem)
+    return text_y
+
+
 def mark_empty(canvas, message='暂无数据 · 请先加载数据集'):
     """把画布置为空态：隐藏刻度与边框 + 居中提示。
 
@@ -442,7 +511,8 @@ def mark_empty(canvas, message='暂无数据 · 请先加载数据集'):
         ax.set_yticks([])
         for spine in ax.spines.values():
             spine.set_visible(False)
-        ax.text(0.5, 0.5, message, ha='center', va='center',
+        draw_empty_state_emblem(ax)
+        ax.text(0.5, 0.36, message, ha='center', va='center',
                 transform=ax.transAxes, color='#8592A2', fontsize=12)
     canvas.draw_idle()
 

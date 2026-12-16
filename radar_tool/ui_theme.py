@@ -73,7 +73,7 @@ TOKENS_LIGHT = {
     'n800': '#1E293B',
     'n900': '#0F172A',
     # ---- 表面与层次（去色后 L* 阶梯：canvas 95.8 → inset 97.2 → 卡片 100）----
-    'sApp': '#F1F4F8',      # L0 窗口底（与白卡片形成清晰层级对比）
+    'sApp': '#EDF1F6',      # L0 窗口底（与白卡片形成清晰层级对比）
     'sPanel': '#FFFFFF',    # L1 卡片底
     'sFloat': '#FFFFFF',    # L2 浮层底：靠阴影+描边与卡片区分
     'sInset': '#F5F7FA',    # L-1 内嵌凹陷（表格表头/结果区/图区/只读文本）
@@ -248,7 +248,7 @@ def build_stylesheet(theme='light'):
 
 
 # ==========================================================================
-# 输入控件箭头字形（QSS 只能 image: url(文件)，仓库没有 .qrc 链路）
+# 输入控件字形（QSS 只能 image: url(文件)，仓库没有 .qrc 链路）
 # ==========================================================================
 # 背景：一旦控件命中 QSS，绘制就走 QStyleSheetStyle，它**不会**回落到
 # Fusion 画 PE_IndicatorSpinUp/Down；而 QSS 又不支持 data URI，仓库也没有
@@ -320,8 +320,47 @@ def _arrow_glyph(direction, color, out_dir):
     return url
 
 
+def _indicator_glyph(kind, color, out_dir):
+    """渲染勾选/单选指示器 PNG（28x28，QSS 按 14px 显示 = 2x 清晰度）。
+
+    ``kind``：'check' 白色对勾 / 'dot' 白色圆点（选中态叠在主色底上）。
+    """
+    key = (kind, color, out_dir)
+    cached = _ARROW_GLYPH_CACHE.get(key)
+    if cached:
+        return cached
+    name = 'indicator_%s_%s.png' % (kind, str(color).lstrip('#').lower())
+    target = os.path.join(out_dir, name)
+    if not os.path.exists(target):
+        pm = QPixmap(28, 28)
+        pm.fill(Qt.transparent)
+        painter = QPainter(pm)
+        try:
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            if kind == 'check':
+                pen = QPen(QColor(color))
+                pen.setWidthF(3.6)
+                pen.setCapStyle(Qt.RoundCap)
+                pen.setJoinStyle(Qt.RoundJoin)
+                painter.setPen(pen)
+                painter.drawPolyline(QPolygonF([
+                    QPointF(6.2, 14.4), QPointF(11.6, 19.8), QPointF(21.8, 8.4),
+                ]))
+            else:
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(QColor(color))
+                painter.drawEllipse(QPointF(14.0, 14.0), 5.2, 5.2)
+        finally:
+            painter.end()
+        if not pm.save(target, 'PNG'):
+            return ''
+    url = target.replace('\\', '/')
+    _ARROW_GLYPH_CACHE[key] = url
+    return url
+
+
 def _input_arrow_css(tokens):
-    """给 SpinBox/ComboBox 补箭头：只在有 QApplication 时生效。"""
+    """补输入控件箭头与勾选/单选选中态字形：只在有 QApplication 时生效。"""
     if QApplication.instance() is None:
         return ''
     out_dir = _arrow_glyph_dir()
@@ -330,14 +369,19 @@ def _input_arrow_css(tokens):
     try:
         up = _arrow_glyph('up', tokens['n700'], out_dir)
         down = _arrow_glyph('down', tokens['n700'], out_dir)
+        check = _indicator_glyph('check', tokens['n0'], out_dir)
+        dot = _indicator_glyph('dot', tokens['n0'], out_dir)
     except Exception:
         return ''
     if not up or not down:
         return ''
     values = {
         'up': up, 'down': down,
+        'check': check, 'dot': dot,
         'line': tokens['n200'], 'hover': tokens['sHover'],
         'r': tokens['r1'], 'w': tokens['iconMd'],
+        'primary': tokens['primary'], 'primaryHv': tokens['primaryHv'],
+        'primaryBg': tokens['primaryBg'], 'primaryBorder': tokens['primaryBorder'],
     }
     return """
 /* ---------- 输入控件箭头（运行时生成字形，见 _input_arrow_css） ---------- */
@@ -362,8 +406,32 @@ QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url($up); width: 10px; hei
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url($down); width: 10px; height: 10px; }
 QComboBox::drop-down { width: 18px; border: none; background: transparent; }
 QComboBox::down-arrow { image: url($down); width: 10px; height: 10px; }
+/* ---------- 勾选/单选选中态（QSS 背景色块补白色勾/点） ---------- */
+QCheckBox::indicator:checked {
+    image: url($check);
+    background: $primary; border-color: $primary;
+}
+QCheckBox::indicator:checked:hover {
+    background: $primaryHv; border-color: $primaryHv;
+}
+QCheckBox::indicator:checked:disabled {
+    background: $primaryBg; border-color: $primaryBorder; image: none;
+}
+QRadioButton::indicator:checked {
+    image: url($dot);
+    background: $primary; border-color: $primary;
+}
+QRadioButton::indicator:checked:hover {
+    background: $primaryHv; border-color: $primaryHv;
+}
+QRadioButton::indicator:checked:disabled {
+    background: $primaryBg; border-color: $primaryBorder; image: none;
+}
 """.replace('$line', values['line']).replace('$hover', values['hover']) \
-   .replace('$r', values['r']).replace('$up', values['up']).replace('$down', values['down'])
+   .replace('$r', values['r']).replace('$up', values['up']).replace('$down', values['down']) \
+   .replace('$check', values['check']).replace('$dot', values['dot']) \
+   .replace('$primaryHv', values['primaryHv']).replace('$primaryBg', values['primaryBg']) \
+   .replace('$primaryBorder', values['primaryBorder']).replace('$primary', values['primary'])
 
 #: 代码里（非 QSS）需要用到字号数值时走本表，避免面板出现魔法值。
 #: 键名为名义 px（与旧字阶同名）；QSS 不再声明任何 font-*，
@@ -522,27 +590,29 @@ QGroupBox {
     background: $sPanel;
     border: 1px solid $n200;
     border-radius: $rCard;
-    margin-top: $sp5;
-    padding: $sp6 $sp6 $sp5 $sp6;
+    margin-top: 0;
+    padding: 32px $sp6 $sp5 $sp6;
     }
 QGroupBox::title {
-    subcontrol-origin: margin;
+    subcontrol-origin: padding;
     subcontrol-position: top left;
-    left: $sp5;
-    padding: 0 $sp3;
-    background: $sPanel;
+    left: $sp6;
+    top: $sp4;
+    padding: 0;
+    background: transparent;
     color: $n800;
     }
 QGroupBox:disabled { color: $n500; }
 
 /* dense 变体：配置栏/左栏的小组框。标题带收紧但保留呼吸感。 */
 QGroupBox[dense="true"] {
-    margin-top: $sp4;
-    padding: $sp4 $sp5 $sp4 $sp5;
+    margin-top: 0;
+    padding: 26px $sp5 $sp4 $sp5;
     }
 QGroupBox[dense="true"]::title {
-    left: $sp4;
-    padding: 0 $sp2;
+    left: $sp5;
+    top: $sp2;
+    padding: 0;
     }
 
 QFrame#toolbarCard {
@@ -736,7 +806,7 @@ QHeaderView::section {
     border: none;
     border-bottom: 1px solid $n300;
     padding: 0 $sp5;
-    min-height: $hTab;
+    min-height: $hTableHeader;
         }
 
 /* ---------- §4.6 表格 ---------- */
@@ -934,8 +1004,8 @@ QLabel#badge[tone="danger"] {
 /* ---------- §4.12 空态 / §4.13 错误态 ---------- */
 QFrame#emptyState {
     background: $sInset;
-    border: 1px solid $n200;
-    border-radius: $r2;
+    border: 1px dashed $n300;
+    border-radius: $rCard;
 }
 QLabel#emptyTitle { color: $n600; }
 QLabel#emptyHint { color: $n500; }
@@ -1014,8 +1084,8 @@ QLabel#summaryTile[tone="success"] { background: $successBg; color: $successText
 QLabel#summaryTile[tone="danger"]  { background: $dangerBg;  color: $dangerText;  border-color: $dangerBorder; }
 QLabel#statusBadge {
     background: $n100; color: $n600;
-    border: 1px solid $n200; border-radius: $r2;
-    padding: $sp4 $sp5; }
+    border: 1px solid $n200; border-radius: $r3;
+    padding: $sp1 $sp5; min-height: $hBadge; }
 QLabel#statusBadge[tone="running"] { background: $primaryBg; color: $primaryText; border-color: $primaryBorder; }
 QLabel#statusBadge[tone="success"] { background: $successBg; color: $successText; border-color: $successBorder; }
 QLabel#statusBadge[tone="error"]   { background: $dangerBg;  color: $dangerText;  border-color: $dangerBorder; }
@@ -1037,7 +1107,8 @@ QFrame#homeTopBar {
     border-bottom: 1px solid $n200;
 }
 QFrame#homeHero {
-    background: $sPanel;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 $sPanel, stop:0.6 $sPanel, stop:1 $primaryBg);
     border: 1px solid $n200;
     border-radius: $rCard;
 }
@@ -1053,8 +1124,8 @@ QLabel#homeBadge {
     background: $primaryBg;
     color: $primaryText;
     border: 1px solid $primaryBorder;
-    border-radius: $r1;
-    padding: $sp1 $sp4;
+    border-radius: 10px;
+    padding: $sp1 $sp5;
 }
 QLineEdit#homeSearch {
     min-height: $hSearch;
@@ -1173,6 +1244,10 @@ QFrame#toolCard[pressed="true"] {
 QFrame#toolCard:focus {
     border-color: $primary;
 }
+QFrame#toolCard:hover QLabel#toolCardName,
+QFrame#toolCard:focus QLabel#toolCardName { color: $primaryText; }
+QFrame#toolCard:hover QLabel#toolCardOpen,
+QFrame#toolCard:focus QLabel#toolCardOpen { color: $primary; }
 QLabel#toolCardName {
     color: $n900;
     background: transparent;
@@ -1184,6 +1259,16 @@ QLabel#toolCardDesc {
 QLabel#toolCardMeta {
     color: $n500;
     background: transparent;
+}
+QLabel#toolCardOpen {
+    color: $n500;
+    background: transparent;
+}
+/* 首页区块标题左侧强调条 */
+QFrame#sectionAccent {
+    background: $primary;
+    border: none;
+    border-radius: $bw2;
 }
 QFrame#toolCardActions {
     background: transparent;
@@ -1262,6 +1347,7 @@ _ROLE_FONTS = {
     'toolCardName': ('fs14', False, True),
     'toolCardDesc': ('fs12', False, False),
     'toolCardMeta': ('fs11', False, False),
+    'toolCardOpen': ('fs11', False, False),
     'workspaceTitle': ('fs16', False, True),
     'statusText': ('fs12', False, False),
     'statusTask': ('fs12', False, False),
@@ -1426,6 +1512,74 @@ def qcolor(value):
         a = 255 if m.group(4) is None else int(round(float(m.group(4)) * 255))
         return QColor(r, g, b, a)
     return QColor(value)
+
+
+class RadarEmblem(QWidget):
+    """极简雷达同心圆徽记（品牌与空态用，纯 QPainter，无外部图片）。
+
+    ``chipped=True`` 时画成圆角方形色块（首页 Hero 品牌位）；
+    否则为透明底的同心圆 + 扫描指针（空态引导）。
+    全部颜色取自 :data:`TOKENS`，随主题切换；不接收鼠标事件、不占焦点。
+    """
+
+    def __init__(self, size=56, *, chipped=False, parent=None):
+        super().__init__(parent)
+        self._chipped = bool(chipped)
+        self.setFixedSize(int(size), int(size))
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+
+    def paintEvent(self, event):
+        del event
+        import math
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        w = min(self.width(), self.height())
+        cx, cy = self.width() / 2.0, self.height() / 2.0
+        if self._chipped:
+            painter.setPen(QPen(QColor(TOKENS['primaryBorder']), 1.0))
+            painter.setBrush(QColor(TOKENS['primaryBg']))
+            painter.drawRoundedRect(
+                QRectF(0.5, 0.5, w - 1.0, w - 1.0),
+                w * 0.26, w * 0.26,
+            )
+            ring = QColor(TOKENS['primary'])
+            ring.setAlpha(95)
+            ring_color = ring
+            outer = w * 0.27
+        else:
+            ring_color = QColor(TOKENS['n300'])
+            outer = w * 0.34
+        accent = QColor(TOKENS['primary'])
+
+        ring_pen = QPen(ring_color, 1.4)
+        ring_pen.setCapStyle(Qt.RoundCap)
+        painter.setPen(ring_pen)
+        painter.setBrush(Qt.NoBrush)
+        for factor in (1.0, 0.64, 0.32):
+            painter.drawEllipse(QPointF(cx, cy), outer * factor, outer * factor)
+
+        angle = math.radians(38.0)
+        sweep_pen = QPen(accent, 1.7)
+        sweep_pen.setCapStyle(Qt.RoundCap)
+        painter.setPen(sweep_pen)
+        painter.drawLine(
+            QPointF(cx, cy),
+            QPointF(cx + outer * math.cos(angle),
+                    cy - outer * math.sin(angle)),
+        )
+        dot_r = max(1.5, w * 0.042)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(accent)
+        painter.drawEllipse(QPointF(cx, cy), dot_r, dot_r)
+        target = math.radians(-20.0)
+        painter.drawEllipse(
+            QPointF(cx + outer * 0.64 * math.cos(target),
+                    cy - outer * 0.64 * math.sin(target)),
+            dot_r * 0.62, dot_r * 0.62,
+        )
+        painter.end()
 
 
 class _VisualEffectsFilter(QObject):
