@@ -2,7 +2,19 @@
 
 本项目所有值得记录的改动都写在这里。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/)。
 
-## [未发布]
+## [2.0.1] - 2026-12-16
+
+### 版本 2.0.1 发布打包（2026-12-16）
+
+- **版本号**：`2.0.0 → 2.0.1`。同步 `radar_tool/__init__.py`、`pyproject.toml`、
+  `build-environment.json`、`packaging/nuitka/build.ps1` 默认版本；README 标题、
+  总体设计文档与数据可视化处理设计文档的「适用版本」同步更新，版本一致性回归用例同步。
+- **本地验证包**：`packaging/nuitka/build.ps1 -Python .venv-build/Scripts/python.exe -AllowUnsigned -SkipTests`
+  生成 `artifacts/nuitka/PortableRadarToolbox-2.0.1-win64.zip` 与同名 `.sha256`；
+  流程含锁文件校验、`pip check`、Nuitka standalone 构建、发布目录校验与冻结程序
+  smoke test（仅本地验证，不可作为正式签名发布物）。
+- **测试**：版本号更新后独立执行全量 pytest：488 passed / 1 failed（既有 CJK 字体/布局
+  环境用例 `test_initial_split_shows_complete_left_control_panel`，与本次改动无关）。
 
 ### UI 视觉三轮 · 精工浅色与雷达徽记（2026-12-16）
 
