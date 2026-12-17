@@ -24,6 +24,7 @@ from PyQt5.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QGridLayout,
@@ -49,7 +50,14 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import QAbstractTableModel, QModelIndex
 
-from .app_config import DEFAULT_STYLE_LABEL, STYLE_PROFILE_LABELS
+from .app_config import (
+    DEFAULT_MARKER_SIZE,
+    DEFAULT_STYLE_LABEL,
+    DRAW_MODE_LABELS,
+    DRAW_MODE_LINE,
+    DRAW_MODE_ORDER,
+    STYLE_PROFILE_LABELS,
+)
 from .background_tasks import (
     ensure_task_can_start,
     register_background_task,
@@ -813,9 +821,65 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
 
         self.list_plot_items = QListWidget()
         self.list_plot_items.setMinimumHeight(96)
+        self.list_plot_items.setSelectionMode(
+            QAbstractItemView.ExtendedSelection
+        )
         if hasattr(self.list_plot_items, 'setPlaceholderText'):
             self.list_plot_items.setPlaceholderText('当前图组还没有曲线')
         variable_layout.addWidget(self.list_plot_items, 1)
+
+        # 曲线绘制方式：折线 / 散点 / 折线+散点。选中曲线时立即应用到
+        # 所有选中项并重绘；未选中时作为之后新加入曲线的默认值。
+        self.combo_draw_mode = QComboBox()
+        for mode in DRAW_MODE_ORDER:
+            self.combo_draw_mode.addItem(DRAW_MODE_LABELS[mode], mode)
+        self.combo_draw_mode.setToolTip(
+            '折线：连续曲线（默认）；散点：仅显示数据点；'
+            '折线+散点：曲线并显示数据点。'
+            '选中曲线后修改会立即应用并重绘，未选中时作为新曲线的默认方式'
+        )
+
+        self.spin_marker_size = QDoubleSpinBox()
+        self.spin_marker_size.setRange(0.5, 30.0)
+        self.spin_marker_size.setDecimals(1)
+        self.spin_marker_size.setSingleStep(0.5)
+        self.spin_marker_size.setKeyboardTracking(False)
+        self.spin_marker_size.setValue(DEFAULT_MARKER_SIZE)
+        self.spin_marker_size.setToolTip(
+            '散点 / 折线+散点的数据点大小（pt）；选中曲线后修改立即生效'
+        )
+
+        # 横坐标：默认按数据序列序号（1..N）；可选当前数据版本的任意一列
+        # （例如以「距离」为横坐标，绘制「功率随距离变化」）。
+        self.combo_x_column = QComboBox()
+        self.combo_x_column.addItem('数据序列', '')
+        self.combo_x_column.setToolTip(
+            '横坐标：默认「数据序列」（样点序号 1..N）；'
+            '可选择数据列作为横坐标（如距离、功率）。'
+            '选中曲线后修改立即应用并重绘，未选中时作为新曲线的默认横坐标'
+        )
+
+        self.combo_draw_mode.currentIndexChanged.connect(
+            self._on_draw_style_changed
+        )
+        self.spin_marker_size.valueChanged.connect(
+            self._on_draw_style_changed
+        )
+        self.combo_x_column.currentIndexChanged.connect(
+            self._on_x_axis_changed
+        )
+        self.list_plot_items.itemSelectionChanged.connect(
+            self._on_plot_selection_changed
+        )
+        variable_layout.addWidget(
+            flow_row(
+                [
+                    self._inline_field('绘制方式', self.combo_draw_mode),
+                    self._inline_field('点大小', self.spin_marker_size),
+                    self._inline_field('横坐标', self.combo_x_column),
+                ]
+            )
+        )
 
         self.btn_remove_selected = QPushButton('移除选中')
         self.btn_remove_selected.clicked.connect(self.remove_selected_plot_item)
@@ -1792,6 +1856,24 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
             if previous in columns:
                 combo.setCurrentText(previous)
             combo.blockSignals(False)
+        self._refresh_x_column_choices(columns)
+
+    def _refresh_x_column_choices(self, columns):
+        """刷新横坐标下拉：首项「数据序列」+ 当前版本全部数据列。"""
+        if not hasattr(self, 'combo_x_column'):
+            return
+        previous = self.combo_x_column.currentData() or ''
+        self.combo_x_column.blockSignals(True)
+        try:
+            self.combo_x_column.clear()
+            self.combo_x_column.addItem('数据序列', '')
+            for column in columns:
+                name = str(column)
+                self.combo_x_column.addItem(name, name)
+            index = self.combo_x_column.findData(previous) if previous else 0
+            self.combo_x_column.setCurrentIndex(max(index, 0))
+        finally:
+            self.combo_x_column.blockSignals(False)
 
     def _reset_range_inputs(self, frame):
         row_count = max(1, len(frame))
@@ -2561,6 +2643,11 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
                 label=label,
                 chart_id=target_chart_id,
                 version_id=version_id,
+                draw_mode=(
+                    self.combo_draw_mode.currentData() or DRAW_MODE_LINE
+                ),
+                marker_size=float(self.spin_marker_size.value()),
+                x_col_name=self.combo_x_column.currentData() or '',
             )
             self.plot_items.append(record)
             self._color_counter += 1
@@ -2580,21 +2667,193 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         )
         self._set_status(f'已添加 {added} 个参数到 {target_name}')
 
-    def _update_plot_list(self):
-        self.list_plot_items.clear()
-        self._current_plot_item_indices = []
-        current_view_id = self._get_current_plot_view_id()
-        for index, item in enumerate(self.plot_items):
-            if item.chart_id != current_view_id:
-                continue
-            version_text = f' {item.version_id}' if item.version_id else ''
-            text = f'{item.col_name}{version_text}  ·  {item.label}'
-            list_item = QListWidgetItem(text)
-            list_item.setForeground(QColor(item.color))
-            list_item.setToolTip(item.label)
-            self.list_plot_items.addItem(list_item)
-            self._current_plot_item_indices.append(index)
+    def _update_plot_list(self, *, keep_selection=False):
+        """刷新当前图组的曲线列表。
+
+        ``keep_selection`` 仅在列表项与 ``plot_items`` 索引仍一一对应时使用
+        （例如修改绘制方式后刷新文字）；移除曲线/数据集后索引会移位，必须
+        重新建立映射，避免把选中态落到别的曲线上。
+        """
+        selected_real = set()
+        if keep_selection:
+            for list_item in self.list_plot_items.selectedItems():
+                row = self.list_plot_items.row(list_item)
+                if 0 <= row < len(self._current_plot_item_indices):
+                    selected_real.add(self._current_plot_item_indices[row])
+        self.list_plot_items.blockSignals(True)
+        try:
+            self.list_plot_items.clear()
+            self._current_plot_item_indices = []
+            current_view_id = self._get_current_plot_view_id()
+            for index, item in enumerate(self.plot_items):
+                if item.chart_id != current_view_id:
+                    continue
+                version_text = f' {item.version_id}' if item.version_id else ''
+                mode = (
+                    getattr(item, 'draw_mode', DRAW_MODE_LINE)
+                    or DRAW_MODE_LINE
+                )
+                if mode not in DRAW_MODE_LABELS:
+                    mode = DRAW_MODE_LINE
+                mode_label = DRAW_MODE_LABELS[mode]
+                mode_text = '' if mode == DRAW_MODE_LINE else f'  ·  {mode_label}'
+                x_col = str(getattr(item, 'x_col_name', '') or '')
+                x_text = f'  ·  X:{x_col}' if x_col else ''
+                text = (
+                    f'{item.col_name}{version_text}  ·  '
+                    f'{item.label}{mode_text}{x_text}'
+                )
+                list_item = QListWidgetItem(text)
+                list_item.setForeground(QColor(item.color))
+                marker_size = float(
+                    getattr(item, 'marker_size', DEFAULT_MARKER_SIZE)
+                )
+                list_item.setToolTip(
+                    f'{item.label}\n绘制方式：{mode_label} · '
+                    f'点大小：{marker_size:g} pt\n'
+                    f'横坐标：{x_col or "数据序列"}'
+                )
+                self.list_plot_items.addItem(list_item)
+                self._current_plot_item_indices.append(index)
+                if index in selected_real:
+                    list_item.setSelected(True)
+        finally:
+            self.list_plot_items.blockSignals(False)
         self._refresh_plot_target_indicator()
+
+    # ---------- 曲线绘制方式 / 点大小 ----------
+
+    def _selected_plot_items(self):
+        """返回曲线列表中选中的真实绘图项（跨版本/数据集时按索引映射）。"""
+        items = []
+        for list_item in self.list_plot_items.selectedItems():
+            row = self.list_plot_items.row(list_item)
+            if not (0 <= row < len(self._current_plot_item_indices)):
+                continue
+            real_index = self._current_plot_item_indices[row]
+            if 0 <= real_index < len(self.plot_items):
+                items.append(self.plot_items[real_index])
+        return items
+
+    def _sync_draw_controls(self, mode, marker_size):
+        """把选中曲线的绘制方式回填到控件（不触发应用）。"""
+        if not hasattr(self, 'combo_draw_mode'):
+            return
+        if mode not in DRAW_MODE_LABELS:
+            mode = DRAW_MODE_LINE
+        self.combo_draw_mode.blockSignals(True)
+        try:
+            index = self.combo_draw_mode.findData(mode)
+            if index >= 0:
+                self.combo_draw_mode.setCurrentIndex(index)
+        finally:
+            self.combo_draw_mode.blockSignals(False)
+        try:
+            value = float(marker_size)
+        except (TypeError, ValueError):
+            value = DEFAULT_MARKER_SIZE
+        if value <= 0:
+            value = DEFAULT_MARKER_SIZE
+        value = min(
+            max(value, self.spin_marker_size.minimum()),
+            self.spin_marker_size.maximum(),
+        )
+        self.spin_marker_size.blockSignals(True)
+        try:
+            self.spin_marker_size.setValue(value)
+        finally:
+            self.spin_marker_size.blockSignals(False)
+
+    def _on_plot_selection_changed(self):
+        items = self._selected_plot_items()
+        if not items:
+            return
+        first = items[0]
+        self._sync_draw_controls(
+            getattr(first, 'draw_mode', DRAW_MODE_LINE),
+            getattr(first, 'marker_size', DEFAULT_MARKER_SIZE),
+        )
+        self._sync_x_axis_control(getattr(first, 'x_col_name', ''))
+
+    def _sync_x_axis_control(self, x_col):
+        """把选中曲线的横坐标列回填到下拉（不触发应用）。"""
+        if not hasattr(self, 'combo_x_column'):
+            return
+        x_col = str(x_col or '')
+        self.combo_x_column.blockSignals(True)
+        try:
+            index = self.combo_x_column.findData(x_col) if x_col else 0
+            if x_col and index < 0:
+                # 曲线来自其它数据集/版本时，临时补一项以便正确显示
+                self.combo_x_column.addItem(x_col, x_col)
+                index = self.combo_x_column.count() - 1
+            self.combo_x_column.setCurrentIndex(max(index, 0))
+        finally:
+            self.combo_x_column.blockSignals(False)
+
+    def _on_x_axis_changed(self, *_args):
+        """横坐标列变化：有选中曲线立即应用并重绘，否则作为新曲线默认值。"""
+        x_col = self.combo_x_column.currentData() or ''
+        x_label = x_col or '数据序列'
+        items = self._selected_plot_items()
+        if not items:
+            self._set_status(f'新曲线横坐标：{x_label}')
+            return
+        changed = False
+        for item in items:
+            if str(getattr(item, 'x_col_name', '') or '') != x_col:
+                item.x_col_name = x_col
+                changed = True
+        if not changed:
+            return
+        self._update_plot_list(keep_selection=True)
+        view = self._get_current_plot_view()
+        if view is not None:
+            self._redraw_view(view)
+        logger.info(
+            '用户操作: 设置曲线横坐标 %s（%s 条）', x_label, len(items)
+        )
+        self._set_status(f'已设置横坐标：{x_label}（{len(items)} 条曲线）')
+
+    def _on_draw_style_changed(self, *_args):
+        """绘制方式/点大小变化：有选中曲线立即应用并重绘，否则记为默认值。"""
+        mode = self.combo_draw_mode.currentData() or DRAW_MODE_LINE
+        size = float(self.spin_marker_size.value())
+        label = DRAW_MODE_LABELS.get(mode, DRAW_MODE_LABELS[DRAW_MODE_LINE])
+        items = self._selected_plot_items()
+        if not items:
+            self._set_status(
+                f'新曲线默认绘制方式：{label}（点大小 {size:g} pt）'
+            )
+            return
+        changed = False
+        for item in items:
+            old_mode = getattr(item, 'draw_mode', DRAW_MODE_LINE)
+            old_size = float(getattr(item, 'marker_size', DEFAULT_MARKER_SIZE))
+            if old_mode != mode or old_size != size:
+                item.draw_mode = mode
+                item.marker_size = size
+                changed = True
+        if not changed:
+            return
+        self._update_plot_list(keep_selection=True)
+        view = self._get_current_plot_view()
+        if view is not None:
+            self._redraw_view(view)
+        logger.info(
+            '用户操作: 设置曲线绘制方式 %s / 点大小 %.1f pt（%s 条）',
+            label, size, len(items),
+        )
+        self._set_status(
+            f'已应用绘制方式：{label}（点大小 {size:g} pt，{len(items)} 条曲线）'
+        )
+
+    def _redraw_view(self, view):
+        """只重绘指定图组（不弹图窗），用于样式/绘制方式即时预览。"""
+        self._ensure_view_axes(view)
+        self._do_plot(view.canvas.axes, view)
+        self._update_table_view(view)
+        view.canvas.draw_idle()
 
     def remove_selected_plot_item(self):
         selected = self.list_plot_items.selectedItems()
@@ -2821,11 +3080,24 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
         compact_legend = len(sources) == 1
 
         stats_lines = []
+        # 每个子图实际使用的横坐标标题集合：单一时用列名，混合时退回「数据序列」
+        axis_x_labels = {}
         with style_profile(profile):
             for index, item in enumerate(items):
                 data = item.get_data(self.datasets)
                 if data is None or len(data) == 0:
                     continue
+                x_col = str(getattr(item, 'x_col_name', '') or '')
+                x_data = None
+                if x_col:
+                    try:
+                        x_data = item.get_x_data(self.datasets)
+                    except Exception:
+                        x_data = None
+                    if x_data is None or len(x_data) == 0:
+                        # 列在当前版本缺失时回退到数据序列，曲线不消失
+                        x_data = None
+                x_label = x_col if x_data is not None else '数据序列'
                 target = axes_list[0] if mode == 'all' else axes_list[
                     index % n_cells
                 ]
@@ -2837,7 +3109,13 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
                     label=display_label,
                     color=item.color,
                     linestyle=item.linestyle,
+                    draw_mode=getattr(item, 'draw_mode', DRAW_MODE_LINE),
+                    marker_size=getattr(
+                        item, 'marker_size', DEFAULT_MARKER_SIZE
+                    ),
+                    x_values=x_data,
                 )
+                axis_x_labels.setdefault(id(target), set()).add(x_label)
                 if self.chk_show_stats.isChecked():
                     line = self._format_stats_line(
                         display_label, data
@@ -2853,10 +3131,15 @@ class VisualizationPanel(QWidget, ResponsiveSplitMixin):
                     if not str(line.get_label()).startswith('_')
                 ]
                 ylabel = line_labels[0] if len(line_labels) == 1 else '数值'
+                x_labels = axis_x_labels.get(id(axis), set())
+                if len(x_labels) == 1:
+                    xlabel = next(iter(x_labels))
+                else:
+                    xlabel = '数据序列'
                 finish_axis_style(
                     axis,
                     grid=show_grid,
-                    xlabel='采样点',
+                    xlabel=xlabel,
                     ylabel=ylabel,
                     legend=True,
                 )

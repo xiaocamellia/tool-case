@@ -20,6 +20,10 @@ from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.transforms import IdentityTransform
 
 from .app_config import (
+    DRAW_MODE_LABELS,
+    DRAW_MODE_LINE,
+    DRAW_MODE_LINE_MARKER,
+    DRAW_MODE_SCATTER,
     PAPER_RC_PARAMS,
     UI_RC_PARAMS,
     get_style_params,
@@ -272,26 +276,79 @@ def style_axes_legend(ax, fontsize=None, loc='upper right'):
     return legend
 
 
-def plot_values(ax, values, label, color, linestyle='-', start=1):
-    """把一条数值序列画到指定轴（采样点从 1 起，与旧项目一致）。
+def plot_values(
+    ax,
+    values,
+    label,
+    color,
+    linestyle='-',
+    start=1,
+    draw_mode=DRAW_MODE_LINE,
+    marker_size=None,
+    x_values=None,
+):
+    """把一条数值序列画到指定轴。
 
-    只负责“把数据画上去”；字号/线宽/网格全部交给当前样式档
-    （``style_profile``）与 :func:`finish_axis_style`，面板不写字面量。
+    ``draw_mode`` 控制绘制方式：
+
+    * ``'line'``（默认）：折线，保持既有行为；
+    * ``'scatter'``：散点，仅画数据点，不连线；
+    * ``'line_marker'``：折线 + 数据点标记。
+
+    横坐标默认按数据序列序号（从 1 起，与旧项目一致）；传入 ``x_values``
+    时改用该数据列作为横坐标（例如「功率随距离变化」），长度不一致时
+    按较短的一侧对齐。
+
+    散点沿用 ``ax.plot`` 的 Line2D（而非 ``ax.scatter``），这样悬停读数、
+    图表设置（线型/标记/大小）、子图分配与统计都无需改动即可继续工作。
+
+    ``marker_size`` 为标记大小（pt）；``None`` 时跟随当前样式档的
+    ``lines.markersize``。只负责“把数据画上去”；字号/线宽/网格全部交给
+    当前样式档（``style_profile``）与 :func:`finish_axis_style`。
     """
     values = np.asarray(values, dtype=float)
-    x = np.arange(int(start), int(start) + len(values))
+    if x_values is None:
+        x = np.arange(int(start), int(start) + len(values))
+    else:
+        x = np.asarray(x_values, dtype=float).ravel()
+        values = values.ravel()
+        count = min(x.size, values.size)
+        if count != x.size or count != values.size:
+            x = x[:count]
+            values = values[:count]
+    mode = str(draw_mode or DRAW_MODE_LINE).strip().lower()
+    if mode not in DRAW_MODE_LABELS:
+        mode = DRAW_MODE_LINE
+    plot_linestyle = linestyle
+    marker = 'None'
+    if mode == DRAW_MODE_SCATTER:
+        plot_linestyle = 'None'
+        marker = 'o'
+    elif mode == DRAW_MODE_LINE_MARKER:
+        marker = 'o'
+    marker_kwargs = {}
+    if marker != 'None':
+        marker_kwargs['marker'] = marker
+        if marker_size is not None:
+            try:
+                size = float(marker_size)
+            except (TypeError, ValueError):
+                size = 0.0
+            if size > 0:
+                marker_kwargs['markersize'] = size
     line = ax.plot(
         x,
         values,
         color=color,
-        linestyle=linestyle,
+        linestyle=plot_linestyle,
         label=label,
         antialiased=True,
+        **marker_kwargs,
     )
     return line
 
 
-def finish_axis_style(ax, *, grid=True, xlabel='采样点', ylabel='数值',
+def finish_axis_style(ax, *, grid=True, xlabel='数据序列', ylabel='数值',
                       legend=True, legend_loc='upper right'):
     """统一坐标轴收尾：网格、边距、刻度、图例、轴标签。
 

@@ -25,6 +25,24 @@ CHART_PALETTE = [
 COLORS = CHART_PALETTE
 LINESTYLES = ['-', '--', '-.', ':']
 
+# 曲线绘制方式（数据绘图）：默认折线保持既有观感；散点仅画数据点；
+# 折线+散点用于同时看趋势与原始观测点。
+DRAW_MODE_LINE = 'line'
+DRAW_MODE_SCATTER = 'scatter'
+DRAW_MODE_LINE_MARKER = 'line_marker'
+DRAW_MODE_ORDER = (
+    DRAW_MODE_LINE,
+    DRAW_MODE_SCATTER,
+    DRAW_MODE_LINE_MARKER,
+)
+DRAW_MODE_LABELS = {
+    DRAW_MODE_LINE: '折线',
+    DRAW_MODE_SCATTER: '散点',
+    DRAW_MODE_LINE_MARKER: '折线+散点',
+}
+#: 散点标记大小默认值（pt），与 matplotlib 默认 lines.markersize 一致。
+DEFAULT_MARKER_SIZE = 6.0
+
 # ---------------------------------------------------------------------------
 # 出图字体（UI 视觉规范 V2 §4.14）
 #

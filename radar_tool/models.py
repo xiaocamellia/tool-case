@@ -1,6 +1,11 @@
 from dataclasses import dataclass
 
-from .app_config import COLORS, LINESTYLES
+from .app_config import (
+    COLORS,
+    DEFAULT_MARKER_SIZE,
+    DRAW_MODE_LINE,
+    LINESTYLES,
+)
 
 import pandas as pd
 from PyQt5.QtWidgets import QWidget, QTextEdit
@@ -68,6 +73,12 @@ class PlotDataItem:
     chart_id: int = 0
     # 旧项目式不可变版本引用；为空时回退到数据集的视图切片（兼容旧数据流）
     version_id: str = ''
+    # 绘制方式：line=折线（默认）/ scatter=仅散点 / line_marker=折线+散点
+    draw_mode: str = DRAW_MODE_LINE
+    # 散点 / 数据点标记大小（pt）；仅散点类绘制方式使用
+    marker_size: float = DEFAULT_MARKER_SIZE
+    # 横坐标列名；为空表示使用数据序列序号（1..N）
+    x_col_name: str = ''
 
     @property
     def color(self) -> str:
@@ -77,7 +88,10 @@ class PlotDataItem:
     def linestyle(self) -> str:
         return LINESTYLES[(self.color_idx // len(COLORS)) % len(LINESTYLES)]
 
-    def get_data(self, datasets):
+    def _column_data(self, datasets, col_name):
+        """取本绘图项数据集/版本中的一列数值；来源或列不可用时返回 None。"""
+        if not col_name:
+            return None
         dataset = datasets.get(self.dataset_id)
         if dataset is None:
             return None
@@ -88,18 +102,28 @@ class PlotDataItem:
                 version = store.get(self.version_id)
             except Exception:
                 return None
-            if self.col_name not in version.df.columns:
+            if col_name not in version.df.columns:
                 return None
             return pd.to_numeric(
-                version.df[self.col_name], errors='coerce'
+                version.df[col_name], errors='coerce'
             ).to_numpy()
 
-        if dataset.df is None or self.col_name not in dataset.df.columns:
+        if dataset.df is None or col_name not in dataset.df.columns:
             return None
 
-        data = pd.to_numeric(dataset.df[self.col_name], errors='coerce').to_numpy()
+        data = pd.to_numeric(dataset.df[col_name], errors='coerce').to_numpy()
         s, e = dataset.get_slice_bounds()
         return data[s:e]
+
+    def get_data(self, datasets):
+        """纵坐标数值（本绘图项绑定的列）。"""
+        return self._column_data(datasets, self.col_name)
+
+    def get_x_data(self, datasets):
+        """自定义横坐标数值；未指定横坐标列或列缺失时返回 None。"""
+        if not self.x_col_name:
+            return None
+        return self._column_data(datasets, self.x_col_name)
 
 
 @dataclass

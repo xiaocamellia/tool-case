@@ -2,6 +2,47 @@
 
 本项目所有值得记录的改动都写在这里。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/)。
 
+## [2.1.1] - 2026-12-16
+
+### 版本 2.1.1（2026-12-16）
+
+- **版本号**：`2.0.1 → 2.1.1`。同步 `radar_tool/__init__.py`、`pyproject.toml`、
+  `build-environment.json`、`packaging/nuitka/build.ps1` 默认版本；README 标题、
+  总体设计文档与数据可视化处理设计文档的「适用版本」同步更新，版本一致性
+  回归用例同步为 `2.1.1`。
+- **本地验证包**：`packaging/nuitka/build.ps1 -Python .venv-build/Scripts/python.exe
+  -AllowUnsigned -SkipTests` 生成
+  `artifacts/nuitka/PortableRadarToolbox-2.1.1-win64.zip`（163,875,003 字节）与同名
+  `.sha256`，SHA256：`34a33a80c66a4d562cba134715e5f3527f23eecd12153806d20766d9bd7bb80c`；
+  流程含锁文件校验、`pip check`、Nuitka standalone 构建、发布目录校验与冻结程序
+  smoke test（仅本地验证，不可作为正式签名发布物，正式发布需签名证书重打）。
+- **测试**：版本号更新后全量 pytest：494 passed / 1 failed（既有 CJK 字体/布局
+  环境用例 `test_initial_split_shows_complete_left_control_panel`，与本次改动无关）。
+
+### 数据绘图 · 散点绘制（2026-12-16）
+
+- **曲线绘制方式**：数据绘图新增「散点」「折线+散点」两种绘制方式，与默认「折线」并存。
+  左栏「绘图」页曲线列表下方新增「绘制方式」与「点大小」控件：选中曲线后切换立即
+  应用到选中曲线并重绘，未选中时作为之后新加入曲线的默认值；点大小 0.5~30 pt
+  （默认 6.0 pt），按曲线保存在 `PlotDataItem.draw_mode` / `marker_size`。
+- **实现**：散点仍通过 `ax.plot` 生成 `Line2D`（仅 `linestyle='None'` + `marker='o'`），
+  悬停读数、图表设置对话框、子图分配、统计与 PNG/PDF 导出沿用原链路，无需改动。
+- **测试**：新增 `tests/test_plot_draw_modes.py`（`plot_values` 三种方式 + 面板默认值/
+  按曲线应用/重绘结果）；相关回归 40 passed。
+
+### 数据绘图 · 自定义横坐标（2026-12-16）
+
+- **数据列作横坐标**：数据绘图支持每条曲线选择横坐标列（同数据集/同版本），
+  例如以「距离」为横坐标绘制「功率随距离变化」。左栏「绘图」页新增「横坐标」
+  下拉：首项「数据序列」（样点序号 1..N，仍为默认），其余为当前版本的数据列；
+  选中曲线后修改立即应用并重绘，未选中时作为新曲线默认值。`PlotDataItem`
+  新增 `x_col_name`，`plot_values` 新增 `x_values` 参数；横坐标列缺失时自动
+  回退到数据序列。子图内横坐标列一致时轴标题取列名，混合使用不同横坐标时
+  统一显示「数据序列」。
+- **轴标题更名**：默认横坐标标题由「采样点」改为「数据序列」。
+- **测试**：新增 `tests/test_plot_x_axis.py`（自定义横坐标绘制、`PlotDataItem`
+  列取值与切片、面板按曲线/默认值应用、混合横坐标轴标题回退）。
+
 ## [2.0.1] - 2026-12-16
 
 ### 版本 2.0.1 发布打包（2026-12-16）
